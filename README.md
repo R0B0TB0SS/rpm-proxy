@@ -4,7 +4,6 @@ Gestionnaire de proxy inverse **nginx** inspiré de Nginx Proxy Manager 2.17, av
 
 Il est conçu pour un **conteneur LXC Debian 13 sous Proxmox**, sans Docker. Seuls les paquets Debian sont utilisés : `nginx`, `certbot`, `nodejs` 20.19 et `openssl`.
 
-> Ce projet s'appelait auparavant « Gardien ». Une installation existante est migrée automatiquement, sans perte (voir « Mise à jour »).
 > Les chemins et la commande s'appellent `rpm-proxy` et non `rpm`, car `rpm` est déjà le gestionnaire de paquets Red Hat (`/usr/bin/rpm`, `/var/lib/rpm`).
 
 ## Fonctionnalités
