@@ -473,6 +473,17 @@ function userFromToken(req) {
   if (!t || (t.expiresAt && Date.parse(t.expiresAt) < Date.now())) return null;
   const u = store.data.users.find((x) => x.id === t.userId);
   if (!u || u.disabled) return null;
+  // Adresses autorisées : un jeton restreint n'est accepté que depuis ces IP ou plages
+  const ip = normIp(req.ip);
+  if (!tokenIpAllowed(t, ip)) {
+    if (!t.lastRefusedAt || Date.now() - Date.parse(t.lastRefusedAt) > 60e3 || t.lastRefusedIp !== ip) {
+      t.lastRefusedAt = new Date().toISOString();
+      t.lastRefusedIp = ip;
+      store.audit(u.email, 'jeton d\'API refusé : adresse non autorisée', `${t.name} (${ip})`);
+      store.save();
+    }
+    return { refused: ip };
+  }
   // Dernière utilisation : enregistrée au plus une fois par minute
   if (!t.lastUsedAt || Date.now() - Date.parse(t.lastUsedAt) > 60e3) {
     t.lastUsedAt = new Date().toISOString();
@@ -481,9 +492,17 @@ function userFromToken(req) {
   }
   return { user: u, token: t };
 }
+const normIp = (ip) => String(ip || '').replace(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i, '$1');
+const tokenIpAllowed = (t, ip) => !(t.allowedIps || []).length || t.allowedIps.some((c) => crowdsec.ipInCidr(ip, c));
+// Liste d'IP ou de plages CIDR (vide : toutes les adresses)
+function tokenIps(value) {
+  const list = v.stringList(value).slice(0, 50);
+  for (const c of list) if (!crowdsec.validIpOrCidr(c)) throw new v.ValidationError(`Adresse autorisée invalide « ${c} » (IP ou plage CIDR, ex. 192.168.1.10 ou 192.168.128.0/22)`);
+  return list;
+}
 // Rôle effectif : celui du compte, ou « lecture seule » pour un jeton restreint
 const effectiveRole = (u, t) => (t && t.readOnly ? 'viewer' : u.role || 'admin');
-const publicToken = (t) => ({ id: t.id, name: t.name, prefix: t.prefix, readOnly: !!t.readOnly, createdAt: t.createdAt, expiresAt: t.expiresAt, lastUsedAt: t.lastUsedAt || null, lastUsedIp: t.lastUsedIp || null, userId: t.userId, owner: store.data.users.find((u) => u.id === t.userId)?.email || '?' });
+const publicToken = (t) => ({ id: t.id, name: t.name, prefix: t.prefix, readOnly: !!t.readOnly, allowedIps: t.allowedIps || [], lastRefusedAt: t.lastRefusedAt || null, lastRefusedIp: t.lastRefusedIp || null, regeneratedAt: t.regeneratedAt || null, createdAt: t.createdAt, expiresAt: t.expiresAt, lastUsedAt: t.lastUsedAt || null, lastUsedIp: t.lastUsedIp || null, userId: t.userId, owner: store.data.users.find((u) => u.id === t.userId)?.email || '?' });
 
 const publicUser = (u) => ({ id: u.id, role: u.role || 'admin', avatar: avatarHash(u.email), email: u.email, name: u.name, disabled: !!u.disabled, sso: !!u.oidcSub, hasPassword: !!u.passwordHash, mfa: !!u.totp?.enabled, mfaRequired: !!u.passwordHash && mfaRequiredFor(u), recoveryLeft: u.totp?.enabled ? (u.totp.recovery || []).length : null, createdAt: u.createdAt, lastLogin: u.lastLogin });
 
@@ -590,6 +609,7 @@ export function buildAdmin() {
     if (!u && tokenFromRequest(req)) {
       const r = userFromToken(req);
       if (!r) throw httpError(401, 'Jeton d\'API invalide, expiré ou révoqué.');
+      if (r.refused) throw httpError(403, `Jeton d'API non autorisé depuis l'adresse ${r.refused}.`);
       u = r.user;
       req.token = r.token;
     }
@@ -797,10 +817,44 @@ export function buildAdmin() {
       if (!Number.isInteger(n) || n < 1 || n > 3650) throw new v.ValidationError('Durée de validité invalide');
       expiresAt = new Date(Date.now() + n * 86400e3).toISOString();
     }
+    const allowedIps = tokenIps(b.allowedIps);
     const raw = TOKEN_PREFIX + crypto.randomBytes(30).toString('base64url');
-    const t = { id: store.nextId(), userId: req.user.id, name, hash: sha(raw), prefix: raw.slice(0, 10), readOnly: v.bool(b.readOnly) || (req.user.role || 'admin') === 'viewer', createdAt: new Date().toISOString(), expiresAt };
+    const t = { id: store.nextId(), userId: req.user.id, name, hash: sha(raw), prefix: raw.slice(0, 10), readOnly: v.bool(b.readOnly) || (req.user.role || 'admin') === 'viewer', allowedIps, createdAt: new Date().toISOString(), expiresAt };
     store.data.apiTokens.push(t);
-    audit(req, 'jeton d\'API créé', `${name}${t.readOnly ? ' (lecture seule)' : ''}`);
+    audit(req, 'jeton d\'API créé', `${name}${t.readOnly ? ' (lecture seule)' : ''}${allowedIps.length ? ` (adresses : ${allowedIps.join(', ')})` : ''}`);
+    store.save();
+    return { ...publicToken(t), token: raw };
+  });
+  const ownToken = (req) => {
+    const t = store.data.apiTokens.find((x) => x.id === Number(req.params.id));
+    if (!t || (req.role !== 'admin' && t.userId !== req.user.id)) throw httpError(404, 'Introuvable');
+    return t;
+  };
+  // Modification : nom et adresses autorisées (les droits et l'échéance restent ceux de la création)
+  app.put('/api/tokens/:id', async (req) => {
+    const t = ownToken(req);
+    const b = req.body || {};
+    if (b.name !== undefined) {
+      const name = String(b.name || '').trim().slice(0, 60);
+      if (!name) throw new v.ValidationError('Donnez un nom au jeton');
+      t.name = name;
+    }
+    if (b.allowedIps !== undefined) t.allowedIps = tokenIps(b.allowedIps);
+    audit(req, 'jeton d\'API modifié', `${t.name}${t.allowedIps?.length ? ` (adresses : ${t.allowedIps.join(', ')})` : ' (toutes les adresses)'}`);
+    store.save();
+    return publicToken(t);
+  });
+  // Régénération : nouveau secret, l'ancien cesse immédiatement de fonctionner ; réglages conservés
+  app.post('/api/tokens/:id/regenerate', async (req) => {
+    const t = ownToken(req);
+    if (t.expiresAt && Date.parse(t.expiresAt) < Date.now()) throw new v.ValidationError('Jeton expiré : créez-en un nouveau');
+    const raw = TOKEN_PREFIX + crypto.randomBytes(30).toString('base64url');
+    t.hash = sha(raw);
+    t.prefix = raw.slice(0, 10);
+    t.regeneratedAt = new Date().toISOString();
+    t.lastUsedAt = null;
+    t.lastUsedIp = null;
+    audit(req, 'jeton d\'API régénéré', t.name);
     store.save();
     return { ...publicToken(t), token: raw };
   });

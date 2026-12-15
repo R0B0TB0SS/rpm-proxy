@@ -1,5 +1,10 @@
 # Nouveautés de RPM
 
+## 0.7.8 — Jetons d'API : adresses autorisées et régénération
+- Adresses autorisées par jeton (IP ou plages, ex. 192.168.128.0/22) : depuis une autre adresse, refus 403, signalé dans la liste et le journal d'audit
+- Régénérer un jeton : nouveau secret affiché une fois, l'ancien cesse aussitôt de fonctionner ; nom, droits, adresses et échéance conservés
+- Modifier le nom et les adresses d'un jeton existant ; actions en icônes
+
 ## 0.7.7
 - Nom de la liste d'accès dans les hôtes proxy : plus souligné au survol
 

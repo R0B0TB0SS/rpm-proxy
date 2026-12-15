@@ -1026,24 +1026,25 @@
                 <div class="col-auto"><button class="btn btn-sm btn-accent" @click="open('token')"><i class="ti ti-plus me-1"></i>Créer un jeton</button></div>
               </div></div>
               <div class="card-body border-bottom py-3 text-secondary small">
-                Accès à l'API pour un script ou une application (Home Assistant…) : en-tête <code>Authorization: Bearer rpm_…</code>. Même rôle que vous (<span x-text="roleLabel(auth.user?.role)"></span>) ou lecture seule.
+                Accès à l'API pour un script ou une application (Home Assistant…) : en-tête <code>Authorization: Bearer rpm_…</code>. Même rôle que vous (<span x-text="roleLabel(auth.user?.role)"></span>) ou lecture seule, limitable à certaines adresses IP.
               </div>
               <div class="table-responsive">
                 <table class="table table-vcenter table-selectable card-table">
-                  <thead><tr><th>Nom</th><th x-show="isAdmin()">Propriétaire</th><th>Droits</th><th>Créé</th><th>Dernière utilisation</th><th>Expiration</th><th class="w-1"></th></tr></thead>
+                  <thead><tr><th>Nom</th><th x-show="isAdmin()">Propriétaire</th><th>Droits</th><th>Adresses autorisées</th><th>Créé</th><th>Dernière utilisation</th><th>Expiration</th><th class="w-1"></th></tr></thead>
                   <tbody>
                     <template x-for="t in tokens" :key="t.id">
                       <tr>
                         <td><div class="fw-medium" x-text="t.name"></div><div class="text-secondary small font-monospace" x-text="t.prefix + '…'"></div></td>
                         <td x-show="isAdmin()" x-text="t.owner"></td>
                         <td><span class="badge" :class="t.readOnly ? 'bg-secondary-lt' : 'bg-azure-lt'" x-text="t.readOnly ? 'Lecture seule' : 'Rôle du compte'"></span></td>
-                        <td class="text-nowrap" x-text="fmtDate(t.createdAt)"></td>
+                        <td><div><template x-if="t.allowedIps.length"><div class="d-flex flex-wrap gap-1"><template x-for="c in t.allowedIps" :key="c"><span class="badge bg-green-lt font-monospace" x-text="c"></span></template></div></template><template x-if="!t.allowedIps.length"><span class="text-secondary">Toutes</span></template><div class="small text-orange mt-1" x-show="t.lastRefusedAt" :title="'Dernier refus : ' + fmtDate(t.lastRefusedAt)"><i class="ti ti-alert-triangle me-1"></i><span x-text="`Refusé depuis ${t.lastRefusedIp} ${fmtAgo(t.lastRefusedAt)}`"></span></div></div></td>
+                        <td class="text-nowrap"><div><span x-text="fmtDate(t.createdAt)"></span><div class="text-secondary small" x-show="t.regeneratedAt" x-text="'régénéré ' + fmtAgo(t.regeneratedAt)"></div></div></td>
                         <td class="text-nowrap"><span x-text="t.lastUsedAt ? fmtAgo(t.lastUsedAt) : 'Jamais'"></span><div class="text-secondary small" x-show="t.lastUsedIp" x-text="t.lastUsedIp"></div></td>
                         <td class="text-nowrap"><span :class="t.expiresAt &amp;&amp; Date.parse(t.expiresAt) < Date.now() ? 'text-danger' : ''" x-text="t.expiresAt ? (Date.parse(t.expiresAt) < Date.now() ? 'Expiré' : fmtDate(t.expiresAt)) : 'Jamais'"></span></td>
-                        <td class="text-end"><button type="button" class="btn btn-sm btn-ghost-danger" @click="revokeToken(t)"><i class="ti ti-trash me-1"></i>Révoquer</button></td>
+                        <td class="text-end"><div class="btn-list flex-nowrap justify-content-end"><button type="button" class="btn btn-sm btn-icon" title="Modifier (nom, adresses autorisées)" @click="open('token', t)"><i class="ti ti-edit"></i></button><button type="button" class="btn btn-sm btn-icon" title="Régénérer (nouveau secret)" @click="regenerateToken(t)" :disabled="!!(t.expiresAt &amp;&amp; Date.parse(t.expiresAt) < Date.now())"><i class="ti ti-refresh"></i></button><button type="button" class="btn btn-sm btn-icon btn-ghost-danger" title="Révoquer" @click="revokeToken(t)"><i class="ti ti-trash"></i></button></div></td>
                       </tr>
                     </template>
-                    <tr x-show="loaded['tokens'] &amp;&amp; !tokens.length"><td colspan="7" class="text-center text-secondary py-4"><i class="ti ti-key fs-1 d-block mb-1"></i>Aucun jeton pour le moment.</td></tr>
+                    <tr x-show="loaded['tokens'] &amp;&amp; !tokens.length"><td colspan="8" class="text-center text-secondary py-4"><i class="ti ti-key fs-1 d-block mb-1"></i>Aucun jeton pour le moment.</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -2334,13 +2335,18 @@
               <template x-if="!modal.data.created">
                 <div>
                   <div class="mb-3"><label class="form-label required">Nom</label><input type="text" class="form-control" x-model="modal.data.name" maxlength="60" placeholder="Home Assistant" x-init="$nextTick(() => $el.focus())"></div>
-                  <div class="mb-3"><label class="form-label">Validité</label><select class="form-select" x-model.number="modal.data.expiresDays"><option value="0">Sans expiration</option><option value="30">30 jours</option><option value="90">90 jours</option><option value="365">1 an</option></select></div>
-                  <label class="form-check"><input class="form-check-input" type="checkbox" x-model="modal.data.readOnly" :disabled="auth.user?.role === 'viewer'"><span class="form-check-label">Lecture seule<span class="form-check-description">Le jeton peut consulter mais jamais modifier, quel que soit votre rôle.</span></span></label>
+                  <template x-if="!modal.data.id">
+                    <div>
+                      <div class="mb-3"><label class="form-label">Validité</label><select class="form-select" x-model.number="modal.data.expiresDays"><option value="0">Sans expiration</option><option value="30">30 jours</option><option value="90">90 jours</option><option value="365">1 an</option></select></div>
+                      <label class="form-check mb-3"><input class="form-check-input" type="checkbox" x-model="modal.data.readOnly" :disabled="auth.user?.role === 'viewer'"><span class="form-check-label">Lecture seule<span class="form-check-description">Le jeton peut consulter mais jamais modifier, quel que soit votre rôle.</span></span></label>
+                    </div>
+                  </template>
+                  <div><label class="form-label">Adresses autorisées</label><textarea class="form-control font-monospace" rows="3" x-model="modal.data.allowedIpsText" placeholder="192.168.130.10&#10;192.168.128.0/22" spellcheck="false"></textarea><small class="form-hint">Une IP ou plage par ligne. Vide : toutes les adresses.</small></div>
                 </div>
               </template>
               <template x-if="modal.data.created">
                 <div>
-                  <div class="alert alert-success"><i class="ti ti-check me-2"></i>Jeton « <b x-text="modal.data.created.name"></b> » créé. Copiez-le maintenant : <b>il ne sera plus jamais affiché</b>.</div>
+                  <div class="alert alert-success"><i class="ti ti-check me-2"></i>Jeton « <b x-text="modal.data.created.name"></b> » <span x-text="modal.data.regenerated ? 'régénéré : l\'ancien ne fonctionne plus' : 'créé'"></span>. Copiez-le maintenant : <b>il ne sera plus jamais affiché</b>.</div>
                   <div class="input-group mb-2"><input type="text" class="form-control font-monospace" readonly :value="modal.data.created.token" @focus="$el.select()"><button type="button" class="btn" @click="copyText(modal.data.created.token)"><i class="ti ti-copy me-1"></i>Copier</button></div>
                   <pre class="cs-samples" x-text="`curl -H 'Authorization: Bearer ${modal.data.created.token}' ${location.origin}/api/proxy-hosts`"></pre>
                 </div>
@@ -2416,9 +2422,9 @@
           </template>
 
           <div class="modal-footer">
-            <button type="button" class="btn" @click="close()" :disabled="busy" x-text="modal.kind === 'mfa' ? 'Fermer' : 'Annuler'"></button>
+            <button type="button" class="btn" @click="close()" :disabled="busy" x-show="!(modal.kind === 'token' &amp;&amp; modal.data.created)" x-text="modal.kind === 'mfa' ? 'Fermer' : 'Annuler'"></button>
             <button type="button" class="btn btn-accent ms-auto" x-show="modal.kind !== 'mfa'" @click="saveModal()" :disabled="busy">
-              <span class="spinner-border spinner-border-sm me-2" x-show="busy"></span><span x-text="modal.kind === 'cert' && modal.data.provider === 'letsencrypt' ? 'Demander le certificat' : 'Enregistrer'"></span>
+              <span class="spinner-border spinner-border-sm me-2" x-show="busy"></span><span x-text="modal.kind === 'cert' && modal.data.provider === 'letsencrypt' ? 'Demander le certificat' : modal.kind === 'token' && modal.data.created ? 'Fermer' : modal.kind === 'token' && !modal.data.id ? 'Créer' : 'Enregistrer'"></span>
             </button>
           </div>
         </div>

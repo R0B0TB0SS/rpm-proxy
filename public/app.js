@@ -1,5 +1,5 @@
 // Interface RPM — mise en page calquée sur Nginx Proxy Manager 2.17 (Tabler), pilotée par Alpine.js
-const VERSION = '0.7.7';
+const VERSION = '0.7.8';
 
 const blank = {
   proxy: () => ({ domains: [], forwardScheme: 'http', forwardHost: '', forwardPort: 80, certificateId: '', accessListId: '', sslForced: false, http2: false, hsts: false, hstsSubdomains: false, websockets: false, blockExploits: false, cachingEnabled: false, advancedConfig: '', locations: [], enabled: true, geo: { mode: 'off', countries: [] }, forwardAuth: { enabled: false, provider: 'authentik', url: '', excludePaths: [] } }),
@@ -538,6 +538,25 @@ window.rpmApp = () => ({
         try {
           await this.api('DELETE', `/api/tokens/${t.id}`);
           this.toast('Jeton révoqué');
+        } catch (e) {
+          this.toast(e.message, true);
+        }
+        await this.load('tokens');
+      },
+    };
+  },
+  regenerateToken(t) {
+    this.confirmBox = {
+      title: 'Régénérer ce jeton',
+      message: 'Un nouveau secret est créé et l\'ancien cesse de fonctionner immédiatement. Nom, droits, adresses et échéance sont conservés.',
+      detail: t.name,
+      yes: 'Régénérer',
+      action: async () => {
+        try {
+          const created = await this.api('POST', `/api/tokens/${t.id}/regenerate`);
+          this.open('token', t);
+          this.modal.data.created = created;
+          this.modal.data.regenerated = true;
         } catch (e) {
           this.toast(e.message, true);
         }
@@ -1431,7 +1450,9 @@ window.rpmApp = () => ({
     } else if (kind === 'profile') {
       data = { name: this.auth.user.name };
     } else if (kind === 'token') {
-      data = { name: '', expiresDays: 0, readOnly: this.auth.user?.role === 'viewer', created: null };
+      data = item
+        ? { id: item.id, name: item.name, allowedIpsText: (item.allowedIps || []).join('\n'), created: null }
+        : { name: '', expiresDays: 0, readOnly: this.auth.user?.role === 'viewer', allowedIpsText: '', created: null };
     } else if (kind === 'certkey') {
       data = { certId: item.id, domains: item.domains, current: item.onDisk?.key || this.keyTypes[this.normKey(item.keyType)], keyType: this.normKey(item.keyType) };
     }
@@ -1450,7 +1471,7 @@ window.rpmApp = () => ({
     if (m.kind === 'profile') return 'Modifier le profil';
     if (m.kind === 'certkey') return 'Changer le type de clé';
     if (m.kind === 'mfa') return 'Double authentification';
-    if (m.kind === 'token') return m.data.created ? 'Jeton créé' : "Créer un jeton d'API";
+    if (m.kind === 'token') return m.data.created ? (m.data.regenerated ? 'Jeton régénéré' : 'Jeton créé') : m.data.id ? "Modifier le jeton d'API" : "Créer un jeton d'API";
     return `${m.id ? 'Modifier' : 'Ajouter'} ${o.label}`;
   },
   modalColor() {
@@ -1566,9 +1587,15 @@ window.rpmApp = () => ({
           await this.load('tokens');
           return;
         }
-        m.data.created = await this.api('POST', '/api/tokens', { name: m.data.name, readOnly: m.data.readOnly, expiresDays: m.data.expiresDays || 0 });
-        await this.load('tokens');
-        return; // la fenêtre reste ouverte pour copier le jeton
+        if (m.data.id) {
+          await this.api('PUT', `/api/tokens/${m.data.id}`, { name: m.data.name, allowedIps: m.data.allowedIpsText });
+          this.toast('Jeton enregistré');
+          await this.load('tokens');
+        } else {
+          m.data.created = await this.api('POST', '/api/tokens', { name: m.data.name, readOnly: m.data.readOnly, expiresDays: m.data.expiresDays || 0, allowedIps: m.data.allowedIpsText });
+          await this.load('tokens');
+          return; // la fenêtre reste ouverte pour copier le jeton
+        }
       } else if (m.kind === 'certkey') {
         await this.api('POST', `/api/certificates/${m.data.certId}/key-type`, { keyType: m.data.keyType });
         this.toast('Nouvelle clé en cours de génération…');

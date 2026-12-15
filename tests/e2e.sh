@@ -388,6 +388,21 @@ echo "== Blocage par pays (GeoIP)"
 BE=81.246.0.10; FR=90.0.0.10; BL=45.83.64.10; PR=91.0.0.20
 for a in $BE $FR $BL $PR; do ip addr add $a/32 dev lo 2>/dev/null; done
 trap 'for a in 81.246.0.10 90.0.0.10 45.83.64.10 91.0.0.20; do ip addr del $a/32 dev lo 2>/dev/null; done; '"${RESTORE:-true}" EXIT
+
+echo "== Jetons d API : adresses autorisées et régénération"
+IPT=$(api POST /api/tokens '{"name":"IP e2e","allowedIps":"127.0.0.1\n81.246.0.0/24"}')
+TIP=$(echo "$IPT" | grep -o '"token":"rpm_[^"]*"' | cut -d'"' -f4); TIPID=$(echo "$IPT" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
+btf() { curl -s -o /dev/null -w "%{http_code}" --interface $1 -H "Authorization: Bearer $2" ${3:+-H "X-Forwarded-For: $3"} $ADMIN/api/proxy-hosts; }
+check "jeton : adresse invalide refusée à la création" '[[ $(api POST /api/tokens "{\"name\":\"x\",\"allowedIps\":\"192.168.1.0/33\"}") == *"Adresse autorisée invalide"* ]]'
+check "jeton : accepté depuis une IP et une plage autorisées" '[[ $(btf 127.0.0.1 $TIP) == 200 && $(btf $BE $TIP) == 200 ]]'
+check "jeton : refusé (403, adresse indiquée) depuis une autre adresse, même avec X-Forwarded-For falsifié" '[[ $(btf $FR $TIP) == 403 && $(btf $FR $TIP 127.0.0.1) == 403 ]] && [[ $(curl -s --interface $FR -H "Authorization: Bearer $TIP" $ADMIN/api/proxy-hosts) == *"non autorisé depuis"*"90.0.0.10"* ]]'
+check "jeton : refus affiché et inscrit au journal d audit" '[[ $(api GET /api/tokens) == *"\"lastRefusedIp\":\"90.0.0.10\""* && $(api GET /api/audit) == *"adresse non autorisée"* ]]'
+check "jeton : adresses modifiées (vide = toutes)" '[[ $(api PUT /api/tokens/$TIPID "{\"allowedIps\":\"\"}") == *"\"allowedIps\":[]"* && $(btf $FR $TIP) == 200 ]]'
+api PUT /api/tokens/$TIPID '{"allowedIps":["127.0.0.1"],"name":"IP e2e 2"}' >/dev/null
+NEWT=$(api POST /api/tokens/$TIPID/regenerate | grep -o '"token":"rpm_[^"]*"' | cut -d'"' -f4)
+check "jeton régénéré : ancien secret refusé, nouveau accepté, réglages conservés" '[[ -n $NEWT && $NEWT != $TIP && $(btf 127.0.0.1 $TIP) == 401 && $(btf 127.0.0.1 $NEWT) == 200 && $(btf $FR $NEWT) == 403 ]] && [[ $(api GET /api/tokens) == *"IP e2e 2"*"\"allowedIps\":[\"127.0.0.1\"]"* ]]'
+check "jeton : ni modification ni régénération avec un jeton, ni par un autre compte" '[[ $(bt $NEWT POST /api/tokens/$TIPID/regenerate) == 403 && $(curl -s -b $JM -o /dev/null -w "%{http_code}" -X POST $ADMIN/api/tokens/$TIPID/regenerate) == 404 && $(curl -s -b $JM -o /dev/null -w "%{http_code}" -H "content-type: application/json" -X PUT -d "{\"allowedIps\":\"\"}" $ADMIN/api/tokens/$TIPID) == 404 ]]'
+api DELETE /api/tokens/$TIPID >/dev/null
 from() { curl -s -o /dev/null -w "%{http_code}" --interface $1 --resolve $2:80:$1 "http://$2${3:-/}"; }
 check "hôte réservé à la Belgique" '[[ $(api POST /api/proxy-hosts "{\"domains\":\"geo.test.lan\",\"forwardHost\":\"127.0.0.1\",\"forwardPort\":9000,\"geo\":{\"mode\":\"allow\",\"countries\":[\"BE\"]}}") == *"\"id\""* ]]'
 check "Belgique seule : belge servi, français refusé, LAN et ACME jamais bloqués" '{ [[ $(from $BE geo.test.lan) == 200 ]]; } && { [[ $(from $FR geo.test.lan) == 403 ]]; } && { [[ $(curl -s -o /dev/null -w "%{http_code}" --resolve geo.test.lan:80:127.0.0.1 http://geo.test.lan/) == 200 ]]; } && { [[ $(from $FR geo.test.lan /.well-known/acme-challenge/test) != 403 ]]; }'
