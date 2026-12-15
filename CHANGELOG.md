@@ -1,5 +1,8 @@
 # Nouveautés de RPM
 
+## 0.7.7
+- Nom de la liste d'accès dans les hôtes proxy : plus souligné au survol
+
 ## 0.7.6
 - Hôtes proxy : un clic sur le nom de la liste d'accès ouvre sa fenêtre d'édition
 
