@@ -18,6 +18,7 @@ import { store } from './store.js';
 import { countryOf, LAN, geoRefuses } from './geoip.js';
 import { listOf, countBlocked, status as blocklistStatus } from './blocklists.js';
 import * as live from './live.js';
+import * as lockdown from './lockdown.js';
 
 // ------------------------------- Scénarios ---------------------------------
 // Partagés avec nginx.js : blocage immédiat par nginx (« bouclier ») dès la première requête
@@ -463,6 +464,7 @@ function poll() {
     for (const l of lines) {
       if (!l) continue;
       live.record(l, key); // visiteurs en direct
+      lockdown.record(l); // détection des pics de trafic (mode urgence automatique)
       processLine(l, Date.now(), key);
     }
   }

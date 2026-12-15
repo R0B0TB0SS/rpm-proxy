@@ -1,6 +1,7 @@
 // Tests unitaires : contrôle de la configuration nginx (assistant root) et double authentification (TOTP)
 import { parse, checkDirectives, checkModsec, checkCertbotArgs, checkFile } from '../src/nginxguard.js';
 import * as totp from '../src/totp.js';
+import { nginxQuoted } from '../src/nginx.js';
 
 let ok = 0;
 let ko = 0;
@@ -27,6 +28,12 @@ check('auth_basic_user_file /etc/shadow refusé', errs('auth_basic_user_file /et
 check('proxy_cache_path hors /var/cache/nginx refusé', errs('proxy_cache_path /etc/x keys_zone=a:1m;').length === 1);
 check('dossiers temporaires refusés', errs('client_body_temp_path /etc/x;').length === 1);
 check('nom de directive entre guillemets refusé aussi', errs('"load_module" /tmp/x.so;').length === 1);
+// --- Pages HTML personnalisées (site par défaut, pages d'erreur) placées dans une chaîne nginx
+const evil = "<p>prix $5 \\ \"x\" ' ; } server { listen 9999; load_module /tmp/x.so; return 200 '\n</p>";
+const pageConf = `location @p {\n    return 503 '${nginxQuoted(evil)}';\n}`;
+const pd = parse(pageConf);
+check('page HTML piégée : une seule directive return, rien d\'injecté', pd.length === 2 && pd[1].name === 'return' && pd[1].args.length === 2 && errs(pageConf).length === 0);
+check('page HTML : une seule ligne, $ neutralisé', !nginxQuoted('a\nb\r\n').includes('\n') && nginxQuoted('$host').startsWith('${rpm_dollar}'));
 // --- Syntaxe : le contrôle lit la configuration exactement comme nginx (relecture indépendante)
 check('« a}# » ne cache pas la directive suivante', errs('set $x a}# ; access_log /tmp/x.log;').some((e) => e.includes('/tmp/x.log')));
 check("« a}' » ne cache pas les lignes suivantes", errs("set $y a}' ;\ninclude /etc/shadow;\n#'\n;").some((e) => e.includes('/etc/shadow')));

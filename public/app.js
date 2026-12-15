@@ -41,7 +41,8 @@ const SORTS = {
   'audit-log': { def: 'date', dir: 'desc', keys: {
     event: (a) => a.action, detail: (a) => a.detail, date: (a) => a.ts } },
 };
-const collator = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' });
+const LOCALE = () => window.RPM_LOCALE || 'fr-FR';
+const collator = new Intl.Collator(window.RPM_LANG || 'fr', { numeric: true, sensitivity: 'base' });
 function compareValues(a, b) {
   if (typeof a === 'number' && typeof b === 'number') return a - b;
   return collator.compare(String(a ?? ''), String(b ?? ''));
@@ -128,11 +129,20 @@ window.rpmApp = () => ({
   keyTypes: { 'ecdsa-384': 'ECDSA P-384 (recommandé)', 'rsa-3072': 'RSA 3072 (si un client exige RSA)', 'rsa-4096': 'RSA 4096', 'ecdsa-256': 'ECDSA P-256 (déconseillé)', 'rsa-2048': 'RSA 2048 (déconseillé)' },
   modal: null,
   confirmBox: null,
+  lockdownModal: null,
+  ctState: null,
+  ctBusy: false,
+  ctEdit: false,
+  ctForm: { enabled: true, domains: '', ignore: '' },
   upd: null,
   updStaged: null,
   updBusy: false,
   gh: null, // mises à jour publiées sur GitHub
   defaultPreview: false,
+  lang: window.RPM_LANG || 'fr',
+  selectedHosts: [],
+  tagFilter: '',
+  bulk: { action: 'enable', value: '' },
   customStatuses: [[200, '200 — OK'], [400, '400 — Requête invalide'], [401, '401 — Non autorisé'], [403, '403 — Interdit'], [404, '404 — Introuvable'], [410, '410 — Supprimé'], [429, '429 — Trop de requêtes'], [444, '444 — Fermer sans répondre'], [451, '451 — Indisponible pour raisons légales'], [500, '500 — Erreur du serveur'], [502, '502 — Mauvaise passerelle'], [503, '503 — Service indisponible']],
   ghForm: { repo: '', token: '', enabled: true },
   ghBusy: '',
@@ -167,6 +177,14 @@ window.rpmApp = () => ({
     setInterval(() => {
       if (this.auth.authenticated && this.route === 'certificates' && this.certificates.some((c) => c.status === 'pending')) this.load('certificates');
     }, 4000);
+    // Mode urgence (déclenché automatiquement) et alertes de certificats : état rafraîchi toutes les 30 s
+    setInterval(async () => {
+      if (!this.auth.authenticated || document.hidden) return;
+      try {
+        const a = await (await fetch('/api/auth/status')).json();
+        if (a.authenticated) this.auth = { ...this.auth, lockdown: a.lockdown, ctAlerts: a.ctAlerts };
+      } catch { /* hors ligne */ }
+    }, 30000);
   },
 
   // ------------------------------ Thème ------------------------------
@@ -211,6 +229,7 @@ window.rpmApp = () => ({
       history.replaceState(null, '', '#/');
     }
     this.search = '';
+    this.selectedHosts = [];
     if (this.route !== 'logs' && this.logs.timer) {
       clearInterval(this.logs.timer);
       this.logs.timer = null;
@@ -290,6 +309,7 @@ window.rpmApp = () => ({
         this.loadStats();
       }
       if (need('proxy-hosts', 'redirection-hosts', 'dead-hosts', 'streams', 'certificates', 'settings')) this.certificates = await this.api('GET', '/api/certificates');
+      if (need('certificates')) this.api('GET', '/api/ct').then((c) => (this.ctState = c)).catch(() => {});
       if (need('proxy-hosts', 'access-lists')) this.proxyHosts = await this.api('GET', '/api/proxy-hosts');
       if (need('proxy-hosts', 'access-lists')) this.accessLists = await this.api('GET', '/api/access-lists');
       if (need('crowdsec')) {
@@ -486,12 +506,108 @@ window.rpmApp = () => ({
     const a = this.accessLists.find((x) => x.id === id);
     if (a) this.open('access', a);
   },
+  hostsShown() {
+    return this.sortedList('proxy-hosts', this.filtered(this.proxyHosts)).filter((h) => !this.tagFilter || (h.tags || []).includes(this.tagFilter));
+  },
+  async runBulk() {
+    const ids = [...this.selectedHosts];
+    const { action, value } = this.bulk;
+    if ((action === 'add-tag' || action === 'remove-tag') && !String(value).trim()) return this.toast('Indiquez le tag', true);
+    const go = async () => {
+      this.busy = true;
+      try {
+        const r = await this.api('POST', '/api/proxy-hosts/bulk', { ids, action, value: action === 'access-list' ? (value === '' ? null : Number(value)) : String(value).trim() });
+        this.toast(`${r.count} hôte${r.count > 1 ? 's' : ''} modifié${r.count > 1 ? 's' : ''}`);
+        this.selectedHosts = [];
+        this.bulk = { action: 'enable', value: '' };
+      } catch (e) {
+        this.toast(e.message, true);
+      }
+      this.busy = false;
+      await this.load('proxy-hosts');
+    };
+    if (action === 'delete') {
+      this.confirmBox = { title: `Supprimer ${ids.length} hôte${ids.length > 1 ? 's' : ''}`, message: 'Leur configuration et leurs liens d\'accès sont supprimés.', detail: this.proxyHosts.filter((h) => ids.includes(h.id)).map((h) => h.domains[0]).join(', '), yes: 'Supprimer', action: go };
+    } else await go();
+  },
+  // ------------------------------ Mode urgence ------------------------------
+  async openLockdown() {
+    try {
+      const r = await this.api('GET', '/api/lockdown');
+      const st = await this.api('GET', '/api/settings').catch(() => null);
+      this.lockdownModal = { state: r, minutes: 60, surge: { ...r.surge.settings }, measure: r.surge, local: !st || this.isLocalIp(st.client?.ip, st.client?.country) };
+    } catch (e) {
+      this.toast(e.message, true);
+    }
+  },
+  isLocalIp(ip, country) {
+    return country === 'LAN' || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|::1$|f[cd])/.test(String(ip || ''));
+  },
+  async setLockdown(active) {
+    const go = async () => {
+      try {
+        const r = await this.api('POST', '/api/lockdown', { active, minutes: this.lockdownModal?.minutes ?? 60 });
+        if (this.lockdownModal) this.lockdownModal = { ...this.lockdownModal, state: r, measure: r.surge };
+        this.toast(active ? 'Mode urgence activé' : 'Mode urgence désactivé');
+        await this.refreshAuth();
+      } catch (e) {
+        this.toast(e.message, true);
+      }
+    };
+    if (active) {
+      this.confirmBox = { title: 'Activer le mode urgence', message: 'Tout ce qui vient de l\'extérieur sera refusé, sur tous les hôtes et le panel.', detail: this.lockdownModal && !this.lockdownModal.local ? 'Vous n\'êtes pas sur le réseau local : vous perdrez l\'accès au panel.' : '', yes: 'Activer', action: go };
+    } else await go();
+  },
+  async saveSurge() {
+    try {
+      const r = await this.api('PUT', '/api/lockdown/settings', this.lockdownModal.surge);
+      this.lockdownModal = { ...this.lockdownModal, state: r, measure: r.surge, surge: { ...r.surge.settings } };
+      this.toast('Déclenchement automatique enregistré');
+    } catch (e) {
+      this.toast(e.message, true);
+    }
+  },
+  // ------------------------------ Certificate Transparency ------------------------------
+  async ctCheck() {
+    this.ctBusy = true;
+    try {
+      this.ctState = await this.api('POST', '/api/ct/check');
+      if (this.ctState.lastError) this.toast(this.ctState.lastError, true);
+      this.auth = { ...this.auth, ctAlerts: this.ctState.alerts.filter((a) => !a.ack).length };
+    } catch (e) {
+      this.toast(e.message, true);
+    }
+    this.ctBusy = false;
+  },
+  async ctSave() {
+    this.ctBusy = true;
+    try {
+      this.ctState = await this.api('PUT', '/api/ct/settings', this.ctForm);
+      this.ctEdit = false;
+      this.toast(this.ctState.lastError ? `Enregistré, mais : ${this.ctState.lastError}` : 'Surveillance enregistrée', !!this.ctState.lastError);
+    } catch (e) {
+      this.toast(e.message, true);
+    }
+    this.ctBusy = false;
+  },
+  async ctAck(a, trust) {
+    try {
+      this.ctState = await this.api('POST', `/api/ct/alerts/${a.id}/ack`, { trust });
+      this.auth = { ...this.auth, ctAlerts: this.ctState.alerts.filter((x) => !x.ack).length };
+    } catch (e) {
+      this.toast(e.message, true);
+    }
+  },
+  allTags() {
+    return [...new Set(this.proxyHosts.flatMap((h) => h.tags || []))].sort((a, b) => a.localeCompare(b));
+  },
   accessListName(id) {
     return this.accessLists.find((a) => a.id === id)?.name || null;
   },
   fmtSize(n) {
     if (n === null || n === undefined) return '';
-    return n < 1024 ? `${n} o` : n < 1048576 ? `${(n / 1024).toFixed(1)} Ko` : `${(n / 1048576).toFixed(1)} Mo`;
+    const [o, k, m] = window.RPM_LANG === 'en' ? ['B', 'KB', 'MB'] : ['o', 'Ko', 'Mo'];
+    return n < 1024 ? `${n} ${o}` : n < 1048576 ? `${(n / 1024).toFixed(1)} ${k}` : `${(n / 1048576).toFixed(1)} ${m}`;
   },
   cert(id) {
     return this.certificates.find((x) => x.id === id);
@@ -611,7 +727,7 @@ window.rpmApp = () => ({
     return [...this.proxyHosts, ...this.redirectionHosts, ...this.deadHosts, ...this.streams].some((h) => h.certificateId === c.id);
   },
   fmtDate(d) {
-    return d ? new Date(d).toLocaleString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+    return d ? new Date(d).toLocaleString(LOCALE(), { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
   },
   daysLeft(d) {
     return d ? Math.floor((Date.parse(d) - Date.now()) / 86400e3) : null;
@@ -769,7 +885,7 @@ window.rpmApp = () => ({
     if (cc === 'LAN') return 'Réseau local';
     if (!cc || cc === '??') return 'Inconnu';
     try {
-      this._regionNames ||= new Intl.DisplayNames(['fr'], { type: 'region' });
+      this._regionNames ||= new Intl.DisplayNames([window.RPM_LANG || 'fr'], { type: 'region' });
       return this._regionNames.of(cc) || cc;
     } catch {
       return cc;
@@ -783,7 +899,7 @@ window.rpmApp = () => ({
   countryOptions() {
     this._ccOpts ||= {};
     if (this._ccOpts.n !== this.countries.length) {
-      this._ccOpts = { n: this.countries.length, list: this.countries.map((cc) => ({ cc, label: `${this.countryName(cc)} (${cc})` })).sort((a, b) => a.label.localeCompare(b.label, 'fr')) };
+      this._ccOpts = { n: this.countries.length, list: this.countries.map((cc) => ({ cc, label: `${this.countryName(cc)} (${cc})` })).sort((a, b) => a.label.localeCompare(b.label, window.RPM_LANG || 'fr')) };
     }
     return this._ccOpts.list;
   },
@@ -1234,22 +1350,22 @@ window.rpmApp = () => ({
     return `${base}/a/b${q} → ${r.keepPath ? `${target}/a/b` : r.target}${r.keepQuery && !r.target.includes('?') ? q : ''}`;
   },
   fmtNum(n) {
-    return (n ?? 0).toLocaleString('fr-FR');
+    return (n ?? 0).toLocaleString(LOCALE());
   },
   fmtBytes(n) {
     n = n || 0;
-    const u = ['o', 'Ko', 'Mo', 'Go', 'To'];
+    const u = window.RPM_LANG === 'en' ? ['B', 'KB', 'MB', 'GB', 'TB'] : ['o', 'Ko', 'Mo', 'Go', 'To'];
     let i = 0;
     while (n >= 1024 && i < u.length - 1) {
       n /= 1024;
       i++;
     }
-    return `${n.toLocaleString('fr-FR', { maximumFractionDigits: i && n < 10 ? 1 : 0 })} ${u[i]}`;
+    return `${n.toLocaleString(LOCALE(), { maximumFractionDigits: i && n < 10 ? 1 : 0 })} ${u[i]}`;
   },
   pct(part, total) {
     if (!total) return '0 %';
     const v = (part / total) * 100;
-    return `${v.toLocaleString('fr-FR', { maximumFractionDigits: v < 10 ? 1 : 0 })} %`;
+    return `${v.toLocaleString(LOCALE(), { maximumFractionDigits: v < 10 ? 1 : 0 })} %`;
   },
   statusClassOf(code) {
     return code >= 500 ? 's5' : code >= 400 ? 's4' : code >= 300 ? 's3' : 's2';
@@ -1265,9 +1381,9 @@ window.rpmApp = () => ({
     const d = new Date(t);
     if (this.stats?.unit === 'hour') {
       const h = d.getHours();
-      return long ? `${d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })}, ${h} h – ${(h + 1) % 24} h` : `${h} h`;
+      return long ? `${d.toLocaleDateString(LOCALE(), { weekday: 'short', day: 'numeric', month: 'short' })}, ${h} h – ${(h + 1) % 24} h` : `${h} h`;
     }
-    return d.toLocaleDateString('fr-FR', long ? { weekday: 'long', day: 'numeric', month: 'long' } : { weekday: 'short', day: 'numeric' });
+    return d.toLocaleDateString(LOCALE(), long ? { weekday: 'long', day: 'numeric', month: 'long' } : { weekday: 'short', day: 'numeric' });
   },
   bucketTotal(b) {
     return b.s2 + b.s3 + b.s4 + b.s5;
@@ -1287,7 +1403,7 @@ window.rpmApp = () => ({
     const step = Math.max(1, [1, 2, 2.5, 5, 10].map((k) => k * mag).find((k) => k >= raw) || raw); // des requêtes : graduations entières
     const top = Math.max(step, Math.ceil(max / step) * step);
     const ticks = [];
-    for (let v = 0; v <= top + 1e-9; v += step) ticks.push({ v, y: pad.t + ph - (v / top) * ph, label: v >= 10000 ? `${(v / 1000).toLocaleString('fr-FR')} k` : v.toLocaleString('fr-FR') });
+    for (let v = 0; v <= top + 1e-9; v += step) ticks.push({ v, y: pad.t + ph - (v / top) * ph, label: v >= 10000 ? `${(v / 1000).toLocaleString(LOCALE())} k` : v.toLocaleString(LOCALE()) });
     const n = series.length || 1;
     const slot = pw / n;
     const gap = 2;
@@ -1432,6 +1548,14 @@ window.rpmApp = () => ({
         data.waf = { mode: wf.mode || 'global', excludeRulesText: (wf.excludeRules || []).join(' '), excludePathsText: (wf.excludePaths || []).join('\n') };
         if (kind === 'proxy') this.api('GET', '/api/waf/global').then((g) => (this.wafGlobalInfo = g)).catch(() => {});
         data.http3 = !!data.http3;
+        data.tagsText = (data.tags || []).join(', ');
+        const ep = data.errorPage || {};
+        data.errorPage = { enabled: !!ep.enabled, html: ep.html || '', codes: ep.codes?.length ? [...ep.codes] : [502, 503, 504] };
+        data._errPreview = false;
+        const hl = data.hotlink || {};
+        data.hotlink = { enabled: !!hl.enabled, extensionsText: (hl.extensions || ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'svg', 'mp4', 'webm', 'mp3']).join(' '), allowedText: (hl.allowed || []).join('\n'), allowEmpty: hl.allowEmpty !== false };
+        const bw = data.bandwidth || {};
+        data.bandwidth = { enabled: !!bw.enabled, mbps: bw.mbps ?? 10, burstMb: bw.burstMb ?? 0, maxConn: bw.maxConn ?? 0 };
                 const fa = data.forwardAuth || {};
         data.forwardAuth = { enabled: !!fa.enabled, provider: fa.provider || 'authentik', url: fa.url || '', excludePaths: fa.excludePaths || [], excludePathsText: (fa.excludePaths || []).join('\n') };
       }
@@ -1541,6 +1665,13 @@ window.rpmApp = () => ({
         }
         const body = clone(m.data);
         delete body._newCert;
+        delete body._errPreview;
+        if (m.kind === 'proxy') {
+          body.tags = body.tagsText || '';
+          delete body.tagsText;
+          body.hotlink = { enabled: body.hotlink.enabled, extensions: body.hotlink.extensionsText.split(/[\s,;]+/).filter(Boolean), allowed: body.hotlink.allowedText, allowEmpty: body.hotlink.allowEmpty };
+          body.bandwidth = { enabled: body.bandwidth.enabled, mbps: Number(body.bandwidth.mbps) || 0, burstMb: Number(body.bandwidth.burstMb) || 0, maxConn: Number(body.bandwidth.maxConn) || 0 };
+        }
         if (body.forwardAuth) {
           body.forwardAuth.excludePaths = body.forwardAuth.excludePathsText || '';
           delete body.forwardAuth.excludePathsText;

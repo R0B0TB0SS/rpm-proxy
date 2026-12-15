@@ -381,6 +381,10 @@ html[data-bs-theme="light"] .tok-brace { color: #e0371b; }
   }
   .card-table .table tbody td.td-primary { display: block; padding-bottom: .4rem !important; }
   .card-table .table tbody td.td-avatar { display: none; }
+  /* Sélection multiple (hôtes proxy) : case à cocher en haut de la carte, à côté du menu */
+  .card-table .table tbody td.td-avatar:has(input[type=checkbox]) { display: block; position: absolute; top: 1.05rem; right: 3.4rem; padding: 0 !important; border: 0; }
+  .card-table .table tbody td.td-avatar:has(input[type=checkbox]) .rpm-avatar { display: none; }
+  .card-table .table tbody td.td-avatar input[type=checkbox] { width: 1.35rem; height: 1.35rem; margin: 0 !important; }
   .card-table .table tbody td.td-actions { position: absolute; top: .55rem; right: .45rem; padding: 0 !important; display: block; }
   .card-table .table tbody td.td-actions .btn-action { width: 2.4rem; height: 2.4rem; justify-content: center; }
   .card-table .table tbody td[colspan] { display: block; }
@@ -686,3 +690,16 @@ body.ro .w { display: none !important; }
 /* Page par défaut personnalisée */
 .html-editor { font-size: .8rem; line-height: 1.45; min-height: 16rem; tab-size: 2; }
 .html-preview { width: 100%; height: 22rem; border: 1px solid var(--rpm-border); border-radius: 8px; background: #fff; }
+/* Sélection multiple et tags des hôtes */
+.bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .6rem 1rem; border-bottom: 1px solid var(--rpm-border); background: color-mix(in srgb, var(--rpm-accent) 8%, transparent); }
+tr.row-selected > td { background: color-mix(in srgb, var(--rpm-accent) 6%, transparent); }
+.host-tag { font-weight: 500; }
+/* Mode urgence */
+.lockdown-btn .ti { color: var(--tblr-secondary); }
+.lockdown-btn.is-active .ti { color: #fff; background: var(--tblr-danger); border-radius: 8px; padding: 2px; animation: ld-pulse 1.6s ease-in-out infinite; }
+@keyframes ld-pulse { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--tblr-danger) 30%, transparent); } }
+.lockdown-banner { background: var(--tblr-danger); color: #fff; padding: .55rem 0; position: sticky; top: 0; z-index: 1020; }
+.surge-meter { border: 1px solid var(--rpm-border); border-radius: 8px; padding: .5rem .75rem; display: grid; gap: .15rem; }
+/* Certificate Transparency */
+.ct-card.has-alert { border-color: color-mix(in srgb, var(--tblr-danger) 55%, transparent); }
+.ct-alert { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .55rem 0; border-top: 1px solid var(--rpm-border); }

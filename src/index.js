@@ -3,6 +3,8 @@
 import * as crowdsec from './crowdsec.js';
 import * as blocklists from './blocklists.js';
 import * as geoupdate from './geoupdate.js';
+import * as lockdown from './lockdown.js';
+import * as ct from './ct.js';
 import { scheduleLinkExpiry } from './edge.js';
 import * as waf from './waf.js';
 import fs from 'node:fs';
@@ -82,6 +84,11 @@ async function serve() {
   scheduleLinkExpiry(() => applyNginx());
   // Alertes du pare-feu applicatif (journal d'audit ModSecurity)
   waf.start();
+  // Mode urgence : fin des périodes limitées et déclenchement automatique sur pic de trafic
+  lockdown.setApplier(() => applyNginx());
+  lockdown.start();
+  // Certificate Transparency : certificats émis pour vos domaines ailleurs que par RPM
+  ct.start();
 
   const admin = buildAdmin();
   await admin.listen({ host: config.adminHost, port: config.adminPort });
@@ -134,6 +141,17 @@ switch (cmd) {
     await applyNginx();
     console.log('Configuration nginx appliquée.');
     break;
+  case 'lockdown-off': {
+    // Secours : désactiver le mode urgence (service arrêté par l'outil « rpm-proxy »)
+    store.load();
+    store.settings.lockdown = { active: false, endedAt: new Date().toISOString(), endedBy: 'commande' };
+    store.audit('commande', 'mode urgence désactivé', 'rpm-proxy lockdown-off');
+    store.save();
+    await detectNginx();
+    await applyNginx();
+    console.log('Mode urgence désactivé.');
+    break;
+  }
   case 'geo-off': {
     // Secours : désactiver le blocage par pays global (si l'on s'est fermé la porte du panel)
     const { spawnSync } = await import('node:child_process');
@@ -175,6 +193,6 @@ switch (cmd) {
     console.log('Sauvegarde créée dans', path.join(config.dataDir, 'backups'));
     break;
   default:
-    console.log('Usage : rpm-proxy [serve|reset-admin [email]|apply|backup|crowdsec-unban <ip|all>|geo-off|reset-2fa <e-mail>]');
+    console.log('Usage : rpm-proxy [serve|reset-admin [email]|apply|backup|crowdsec-unban <ip|all>|geo-off|lockdown-off|reset-2fa <e-mail>]');
     process.exit(1);
 }

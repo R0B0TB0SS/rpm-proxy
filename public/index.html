@@ -16,6 +16,8 @@
 <link rel="stylesheet" href="/vendor/tabler.min.css">
 <link rel="stylesheet" href="/vendor/tabler-icons.min.css">
 <link rel="stylesheet" href="/custom.css">
+<script src="/i18n-en.js"></script>
+<script src="/i18n.js"></script>
 <script src="/app.js"></script>
 <script defer src="/vendor/tabler.min.js"></script>
 <script defer src="/select.js"></script>
@@ -38,7 +40,7 @@
     <div class="container container-tight py-4">
       <div class="d-flex justify-content-between align-items-center mb-4 ps-4 pe-3">
         <div class="brand"><span class="brand-icon">R</span><div><div class="brand-title">RPM</div><div class="brand-sub">Robotboss <em class="text-reset" style="color:var(--rpm-accent)!important;font-style:normal">Proxy</em> Manager</div></div></div>
-        <button type="button" class="btn btn-ghost-secondary btn-icon" @click="toggleTheme()" :title="theme === 'dark' ? 'Thème clair' : 'Thème sombre'"><i class="ti fs-2" :class="theme === 'dark' ? 'ti-sun' : 'ti-moon'"></i></button>
+        <div class="d-flex align-items-center"><button type="button" class="btn btn-ghost-secondary btn-sm no-i18n me-1" @click="rpmSetLang(lang === 'fr' ? 'en' : 'fr')" :title="lang === 'fr' ? 'English' : 'Français'" x-text="lang === 'fr' ? 'EN' : 'FR'"></button><button type="button" class="btn btn-ghost-secondary btn-icon" @click="toggleTheme()" :title="theme === 'dark' ? 'Thème clair' : 'Thème sombre'"><i class="ti fs-2" :class="theme === 'dark' ? 'ti-sun' : 'ti-moon'"></i></button></div>
       </div>
       <div class="card card-md anim-pop">
         <div class="card-body">
@@ -87,7 +89,7 @@
     <div class="container container-tight py-4">
       <div class="d-flex justify-content-between align-items-center mb-4 ps-4 pe-3">
         <div class="brand"><span class="brand-icon">R</span><div><div class="brand-title">RPM</div><div class="brand-sub">Robotboss <em class="text-reset" style="color:var(--rpm-accent)!important;font-style:normal">Proxy</em> Manager</div></div></div>
-        <button type="button" class="btn btn-ghost-secondary btn-icon" @click="toggleTheme()" :title="theme === 'dark' ? 'Thème clair' : 'Thème sombre'"><i class="ti fs-2" :class="theme === 'dark' ? 'ti-sun' : 'ti-moon'"></i></button>
+        <div class="d-flex align-items-center"><button type="button" class="btn btn-ghost-secondary btn-sm no-i18n me-1" @click="rpmSetLang(lang === 'fr' ? 'en' : 'fr')" :title="lang === 'fr' ? 'English' : 'Français'" x-text="lang === 'fr' ? 'EN' : 'FR'"></button><button type="button" class="btn btn-ghost-secondary btn-icon" @click="toggleTheme()" :title="theme === 'dark' ? 'Thème clair' : 'Thème sombre'"><i class="ti fs-2" :class="theme === 'dark' ? 'ti-sun' : 'ti-moon'"></i></button></div>
       </div>
       <div class="card card-md anim-pop">
         <div class="card-body">
@@ -137,6 +139,9 @@
         <a href="#/" class="brand"><span class="brand-icon">R</span><div><div class="brand-title">RPM</div><div class="brand-sub d-none d-sm-block">Robotboss Proxy Manager</div></div></a>
       </div>
       <div class="navbar-nav flex-row order-md-last">
+        <div class="nav-item me-2" x-show="isAdmin()">
+          <a href="#" class="nav-link px-0 lockdown-btn" :class="auth.lockdown &amp;&amp; 'is-active'" @click.prevent="openLockdown()" :title="auth.lockdown ? 'Mode urgence actif' : 'Mode urgence'"><i class="ti ti-urgent fs-2"></i></a>
+        </div>
         <div class="d-none d-md-flex">
           <div class="nav-item">
             <a href="#" class="nav-link px-0" @click.prevent="toggleTheme()" :title="theme === 'dark' ? 'Thème clair' : 'Thème sombre'"><i class="ti fs-2" :class="theme === 'dark' ? 'ti-sun' : 'ti-moon'"></i></a>
@@ -159,6 +164,7 @@
             <div class="dropdown-divider"></div>
             <a href="#" class="dropdown-item" x-show="installPrompt" @click.prevent="installApp()"><i class="ti ti-device-mobile-down me-2"></i>Installer l'application</a>
             <a href="#" class="dropdown-item" x-show="!installPrompt &amp;&amp; isIos() &amp;&amp; !isStandalone()" @click.prevent="toast('Sur iPhone et iPad : touchez Partager, puis « Sur l\'écran d\'accueil ».')"><i class="ti ti-device-mobile-down me-2"></i>Installer l'application</a>
+            <a href="#" class="dropdown-item no-i18n" @click.prevent="rpmSetLang(lang === 'fr' ? 'en' : 'fr')"><i class="ti ti-language me-2"></i><span x-text="lang === 'fr' ? 'English' : 'Français'"></span></a>
             <a href="#" class="dropdown-item" @click.prevent="logout()"><i class="ti ti-logout me-2"></i>Déconnexion</a>
           </div>
         </div>
@@ -184,7 +190,7 @@
             </li>
             <li class="nav-item" :class="route === 'access-lists' && 'active'"><a class="nav-link" href="#/access-lists"><span class="nav-link-icon d-md-none d-lg-inline-block"><i class="ti ti-lock fs-2"></i></span><span class="nav-link-title">Listes d'accès</span></a></li>
             <li class="nav-item" :class="route === 'crowdsec' && 'active'"><a class="nav-link" href="#/crowdsec"><span class="nav-link-icon d-md-none d-lg-inline-block"><i class="ti ti-shield-bolt fs-2"></i></span><span class="nav-link-title">CrowdSec</span><span class="badge bg-red text-red-fg ms-2 nav-badge" x-show="csActiveCount" x-text="csActiveCount"></span></a></li>
-            <li class="nav-item" :class="route === 'certificates' && 'active'"><a class="nav-link" href="#/certificates"><span class="nav-link-icon d-md-none d-lg-inline-block"><i class="ti ti-shield fs-2"></i></span><span class="nav-link-title">Certificats</span></a></li>
+            <li class="nav-item" :class="route === 'certificates' && 'active'"><a class="nav-link" href="#/certificates"><span class="nav-link-icon d-md-none d-lg-inline-block"><i class="ti ti-shield fs-2"></i></span><span class="nav-link-title">Certificats</span><span class="badge bg-red text-red-fg ms-1" x-show="auth.ctAlerts" x-text="auth.ctAlerts" title="Certificats inconnus détectés"></span></a></li>
             <li class="nav-item" x-show="isAdmin()" :class="route === 'users' && 'active'"><a class="nav-link" href="#/users"><span class="nav-link-icon d-md-none d-lg-inline-block"><i class="ti ti-user fs-2"></i></span><span class="nav-link-title">Utilisateurs</span></a></li>
             <li class="nav-item" :class="route === 'audit-log' && 'active'"><a class="nav-link" href="#/audit-log"><span class="nav-link-icon d-md-none d-lg-inline-block"><i class="ti ti-book fs-2"></i></span><span class="nav-link-title">Journaux d'audit</span></a></li>
             <li class="nav-item" :class="route === 'logs' && 'active'"><a class="nav-link" href="#/logs"><span class="nav-link-icon d-md-none d-lg-inline-block"><i class="ti ti-file-text fs-2"></i></span><span class="nav-link-title">Journaux</span></a></li>
@@ -196,6 +202,15 @@
   </header>
 
   <div class="page-wrapper">
+    <template x-if="auth.lockdown">
+      <div class="lockdown-banner">
+        <div class="container-xl d-flex flex-wrap align-items-center gap-2">
+          <i class="ti ti-urgent fs-2"></i>
+          <div class="me-auto"><strong x-text="auth.lockdown.auto ? 'Mode urgence activé automatiquement' : 'Mode urgence actif'"></strong> : seul le réseau local est servi.<span class="small ms-1" x-text="(auth.lockdown.reason ? auth.lockdown.reason + ' · ' : '') + (auth.lockdown.until ? 'fin ' + fmtAgo(auth.lockdown.until) : 'jusqu\'à désactivation')"></span></div>
+          <button type="button" class="btn btn-sm btn-light" x-show="isAdmin()" @click="setLockdown(false)">Désactiver</button>
+        </div>
+      </div>
+    </template>
     <div class="container-xl py-3 min-w-0 route-view">
 
       <!-- ----------------------------- Tableau de bord ----------------------------- -->
@@ -614,21 +629,36 @@
                 <div class="col"><h2 class="mt-1 mb-0">Hôtes proxy</h2></div>
                 <div class="col-md-auto col-sm-12">
                   <div class="ms-auto d-flex flex-wrap btn-list">
+                    <select class="form-select form-select-sm w-auto" x-model="tagFilter" x-show="allTags().length" title="Filtrer par tag"><option value="">Tous les tags</option><template x-for="t in allTags()" :key="t"><option :value="t" x-text="t"></option></template></select>
                     <div class="input-group input-group-flat w-auto" x-show="proxyHosts.length"><span class="input-group-text input-group-text-sm"><i class="ti ti-search"></i></span><input type="text" class="form-control form-control-sm" autocomplete="off" x-model="search"></div>
                     <button class="btn btn-sm btn-accent w" x-show="proxyHosts.length" @click="open('proxy')">Ajouter hôte proxy</button>
                   </div>
                 </div>
               </div>
             </div>
+            <template x-if="selectedHosts.length">
+              <div class="bulk-bar w">
+                <span class="fw-medium me-2" x-text="`${selectedHosts.length} sélectionné${selectedHosts.length > 1 ? 's' : ''}`"></span>
+                <select class="form-select form-select-sm w-auto" x-model="bulk.action">
+                  <option value="enable">Activer</option><option value="disable">Désactiver</option><option value="access-list">Liste d'accès…</option><option value="add-tag">Ajouter un tag…</option><option value="remove-tag">Retirer un tag…</option><option value="delete">Supprimer</option>
+                </select>
+                <template x-if="bulk.action === 'access-list'"><select class="form-select form-select-sm w-auto" x-model="bulk.value"><option value="">Publiquement accessible</option><template x-for="a in accessLists" :key="a.id"><option :value="a.id" x-text="a.name"></option></template></select></template>
+                <template x-if="bulk.action === 'add-tag' || bulk.action === 'remove-tag'"><input type="text" class="form-control form-control-sm w-auto" x-model="bulk.value" placeholder="tag" list="rpm-tags-bulk" maxlength="24"></template>
+                <datalist id="rpm-tags-bulk"><template x-for="t in allTags()" :key="t"><option :value="t"></option></template></datalist>
+                <button type="button" class="btn btn-sm" :class="bulk.action === 'delete' ? 'btn-danger' : 'btn-accent'" @click="runBulk()" :disabled="busy">Appliquer</button>
+                <button type="button" class="btn btn-sm btn-ghost-secondary ms-auto" @click="selectedHosts = []">Annuler</button>
+              </div>
+            </template>
             <div class="table-responsive">
               <table class="table table-vcenter table-selectable card-table">
-                <thead x-show="proxyHosts.length || !loaded['proxy-hosts']"><tr><th class="w-1"></th><th><button type="button" class="table-sort" :class="sortClass('proxy-hosts', 'source')" @click="setSort('proxy-hosts', 'source')">Source</button></th><th><button type="button" class="table-sort" :class="sortClass('proxy-hosts', 'destination')" @click="setSort('proxy-hosts', 'destination')">Destination</button></th><th><button type="button" class="table-sort" :class="sortClass('proxy-hosts', 'ssl')" @click="setSort('proxy-hosts', 'ssl')">SSL</button></th><th><button type="button" class="table-sort" :class="sortClass('proxy-hosts', 'access')" @click="setSort('proxy-hosts', 'access')">Accès</button></th><th><button type="button" class="table-sort" :class="sortClass('proxy-hosts', 'status')" @click="setSort('proxy-hosts', 'status')">Statut</button></th><th class="w-1"></th></tr></thead>
+                <thead x-show="proxyHosts.length || !loaded['proxy-hosts']"><tr><th class="w-1"><input type="checkbox" class="form-check-input m-0 w" title="Tout sélectionner" :checked="hostsShown().length &amp;&amp; hostsShown().every((h) => selectedHosts.includes(h.id))" @change="selectedHosts = $event.target.checked ? hostsShown().map((h) => h.id) : []"></th><th><button type="button" class="table-sort" :class="sortClass('proxy-hosts', 'source')" @click="setSort('proxy-hosts', 'source')">Source</button></th><th><button type="button" class="table-sort" :class="sortClass('proxy-hosts', 'destination')" @click="setSort('proxy-hosts', 'destination')">Destination</button></th><th><button type="button" class="table-sort" :class="sortClass('proxy-hosts', 'ssl')" @click="setSort('proxy-hosts', 'ssl')">SSL</button></th><th><button type="button" class="table-sort" :class="sortClass('proxy-hosts', 'access')" @click="setSort('proxy-hosts', 'access')">Accès</button></th><th><button type="button" class="table-sort" :class="sortClass('proxy-hosts', 'status')" @click="setSort('proxy-hosts', 'status')">Statut</button></th><th class="w-1"></th></tr></thead>
                 <tbody>
-                  <template x-for="h in sortedList('proxy-hosts', filtered(proxyHosts))" :key="h.id">
-                    <tr>
-                      <td><span class="avatar avatar-sm rpm-avatar" :class="avatarColor(h.ownerName)" :title="h.ownerName"><span x-text="initials(h.ownerName)"></span><template x-if="h.ownerAvatar"><img :src="gravatar(h.ownerAvatar)" alt="" loading="lazy" referrerpolicy="no-referrer" @error="$el.remove()"></template></span></td>
+                  <template x-for="h in hostsShown()" :key="h.id">
+                    <tr :class="selectedHosts.includes(h.id) &amp;&amp; 'row-selected'">
+                      <td class="text-nowrap"><input type="checkbox" class="form-check-input m-0 me-2 align-middle w" :value="h.id" x-model.number="selectedHosts" :aria-label="'Sélectionner ' + h.domains[0]"><span class="avatar avatar-sm rpm-avatar" :class="avatarColor(h.ownerName)" :title="h.ownerName"><span x-text="initials(h.ownerName)"></span><template x-if="h.ownerAvatar"><img :src="gravatar(h.ownerAvatar)" alt="" loading="lazy" referrerpolicy="no-referrer" @error="$el.remove()"></template></span></td>
                       <td>
                         <div class="font-weight-medium"><template x-for="d in h.domains" :key="d"><a :href="domainHref(d, h)" target="_blank" rel="noopener" class="badge domain-name me-2" x-text="d"></a></template></div>
+                        <template x-if="(h.tags || []).length"><div class="mt-1"><template x-for="t in h.tags" :key="t"><button type="button" class="badge bg-secondary-lt me-1 badge-link host-tag" :title="'Filtrer : ' + t" @click="tagFilter = t" x-text="t"></button></template></div></template>
                         <div class="text-secondary mt-1"><span x-text="'Création : ' + fmtDate(h.createdAt)"></span><span class="rpm-tags"><template x-if="h.forwardAuth?.enabled"><span class="badge bg-purple-lt rpm-tag" :title="`SSO intégré : ${h.forwardAuth.provider === 'authelia' ? 'Authelia' : 'Authentik'}`" :aria-label="`SSO intégré`"><i class="ti ti-lock-access"></i></span></template><template x-if="h.wafMode"><span class="badge rpm-tag" :class="h.wafMode === 'block' ? 'bg-red-lt' : 'bg-yellow-lt'" :title="`Pare-feu applicatif : ${h.wafMode === 'block' ? 'blocage' : 'surveillance'}${h.wafSource === 'global' ? ' (règle globale)' : ''}`" aria-label="Pare-feu applicatif"><i class="ti ti-shield-half"></i></span></template><template x-if="h.rateSource"><span class="badge bg-yellow-lt rpm-tag" :title="{ global: 'Limitation de débit (règle globale)', host: 'Limitation de débit (règle propre)', login: 'Pages de connexion protégées' }[h.rateSource]" aria-label="Limitation de débit"><i class="ti" :class="h.rateSource === 'login' ? 'ti-login-2' : 'ti-gauge'"></i></span></template><template x-if="h.challengeSource"><span class="badge bg-orange-lt rpm-tag" :title="h.challengeSource === 'global' ? 'Défi anti-robots (règle globale)' : 'Défi anti-robots (règle propre)'" aria-label="Défi anti-robots"><i class="ti ti-robot-off"></i></span></template><template x-if="h.accessLinksActive"><a href="#" class="badge bg-green-lt rpm-tag text-decoration-none" @click.prevent="openLinks(h)" :title="`${h.accessLinksActive} lien${h.accessLinksActive > 1 ? 's' : ''} d'accès actif${h.accessLinksActive > 1 ? 's' : ''}`" aria-label="Liens d'accès"><i class="ti ti-link"></i></a></template><template x-if="h.http3 &amp;&amp; h.certificateId &amp;&amp; caps.http3"><span class="badge bg-blue-lt rpm-tag" title="HTTP/3 (QUIC) activé" aria-label="HTTP/3"><i class="ti ti-bolt"></i></span></template><template x-if="h.geo &amp;&amp; h.geo.mode !== 'off'"><span class="badge bg-azure-lt rpm-tag" :title="`Pays ${h.geo.mode === 'allow' ? 'autorisés' : 'bloqués'} : ${h.geo.countries.map((c) => countryName(c)).join(', ')}`" aria-label="Blocage par pays"><i class="ti" :class="h.geo.mode === 'allow' ? 'ti-world-check' : 'ti-world-off'"></i></span></template></span></div>
                       </td>
                       <td x-text="`${h.forwardScheme}://${h.forwardHost}:${h.forwardPort}`"></td>
@@ -889,6 +919,52 @@
 
       <!-- -------------------------------- Certificats -------------------------------- -->
       <template x-if="route === 'certificates'">
+        <div>
+        <div class="card mt-4 ct-card" :class="ctState?.alerts?.some((a) => !a.ack) &amp;&amp; 'has-alert'">
+          <div class="card-body py-3">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <i class="ti ti-certificate-2 fs-2" :class="ctState?.alerts?.some((a) => !a.ack) ? 'text-red' : 'text-secondary'"></i>
+              <div class="me-auto">
+                <div class="fw-medium">Surveillance Certificate Transparency</div>
+                <div class="small text-secondary">
+                  <template x-if="!ctState?.settings?.enabled"><span>Désactivée</span></template>
+                  <template x-if="ctState?.settings?.enabled &amp;&amp; ctState.lastError"><span class="text-orange" x-text="ctState.lastError"></span></template>
+                  <template x-if="ctState?.settings?.enabled &amp;&amp; !ctState.lastError"><span x-text="`${ctState.domains.join(', ') || 'aucun domaine public'}` + (ctState.lastCheck ? ` · vérifié ${fmtAgo(ctState.lastCheck)}` : ' · pas encore vérifié')"></span></template>
+                </div>
+              </div>
+              <button type="button" class="btn btn-sm" @click="ctCheck()" :disabled="ctBusy || !ctState?.settings?.enabled"><i class="ti me-1" :class="ctBusy ? 'ti-loader-2 upd-spin' : 'ti-refresh'"></i>Vérifier</button>
+              <button type="button" class="btn btn-sm btn-icon" x-show="isAdmin()" title="Réglages" @click="ctEdit = !ctEdit; if (ctEdit) ctForm = { enabled: ctState.settings.enabled, domains: ctState.settings.domains.join('\n'), ignore: ctState.settings.ignore.join('\n') }"><i class="ti ti-settings"></i></button>
+            </div>
+            <template x-if="ctEdit">
+              <form class="border rounded p-3 mt-3" @submit.prevent="ctSave()">
+                <label class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" x-model="ctForm.enabled"><span class="form-check-label">Surveiller (toutes les 6 h, via Cert Spotter)</span></label>
+                <div class="row g-2">
+                  <div class="col-md-6"><label class="form-label">Domaines</label><textarea class="form-control font-monospace" rows="3" x-model="ctForm.domains" :placeholder="(ctState.domains || []).join('\n') || 'exemple.be'"></textarea><small class="form-hint">Vide : domaines de vos certificats et hôtes.</small></div>
+                  <div class="col-md-6"><label class="form-label">Noms ignorés</label><textarea class="form-control font-monospace" rows="3" x-model="ctForm.ignore" placeholder="mail.exemple.be&#10;*.ovh.exemple.be"></textarea><small class="form-hint">Certificats d'autres serveurs que vous connaissez.</small></div>
+                </div>
+                <div class="btn-list mt-3"><button type="submit" class="btn btn-accent">Enregistrer</button><button type="button" class="btn" @click="ctEdit = false">Annuler</button></div>
+              </form>
+            </template>
+            <template x-if="(ctState?.alerts || []).filter((a) => !a.ack).length">
+              <div class="mt-3">
+                <div class="alert alert-danger py-2 mb-2"><i class="ti ti-alert-triangle me-1"></i>Certificat émis pour vos domaines ailleurs que par RPM. Vérifiez qu'il vient bien de vous.</div>
+                <template x-for="a in ctState.alerts.filter((x) => !x.ack)" :key="a.id">
+                  <div class="ct-alert">
+                    <div class="me-auto min-w-0">
+                      <div class="d-flex flex-wrap gap-1"><template x-for="n in a.names.slice(0, 6)" :key="n"><span class="badge domain-name" x-text="n"></span></template><span class="small text-secondary" x-show="a.names.length > 6" x-text="`+${a.names.length - 6}`"></span></div>
+                      <div class="small text-secondary mt-1" x-text="`${a.issuer} · émis ${a.notBefore ? fmtDate(a.notBefore) : '?'} · vu ${fmtAgo(a.seenAt)}`"></div>
+                    </div>
+                    <div class="btn-list flex-nowrap">
+                      <a class="btn btn-sm btn-icon" :href="`https://crt.sh/?q=${encodeURIComponent(a.names[0] || a.domain)}`" target="_blank" rel="noreferrer" title="Voir sur crt.sh"><i class="ti ti-external-link"></i></a>
+                      <button type="button" class="btn btn-sm w" @click="ctAck(a, true)" title="Ce certificat vous appartient : sa clé est reconnue pour la suite">C'est le mien</button>
+                      <button type="button" class="btn btn-sm btn-ghost-secondary w" @click="ctAck(a, false)">Vu</button>
+                    </div>
+                  </div>
+                </template>
+              </div>
+            </template>
+          </div>
+        </div>
         <div class="card mt-4">
           <div class="card-status-top bg-pink"></div>
           <div class="card-table">
@@ -964,6 +1040,7 @@
               </table>
             </div>
           </div>
+        </div>
         </div>
       </template>
 
@@ -1860,6 +1937,7 @@
                     <li class="nav-item"><a href="#" class="nav-link" :class="modal.tab === 'ssl' && 'active'" @click.prevent="modal.tab = 'ssl'">SSL</a></li>
                     <template x-if="modal.kind !== 'dead'"><li class="nav-item"><a href="#" class="nav-link" :class="modal.tab === 'redirects' && 'active'" @click.prevent="modal.tab = 'redirects'">Redirections<span class="badge bg-secondary-lt ms-1" x-show="modal.data.redirects?.length" x-text="modal.data.redirects?.length"></span></a></li></template>
                     <li class="nav-item"><a href="#" class="nav-link" :class="modal.tab === 'security' && 'active'" @click.prevent="modal.tab = 'security'">Sécurité<span class="tab-dot" x-show="modal.data.forwardAuth?.enabled || (modal.data.geo &amp;&amp; modal.data.geo.mode !== 'off') || (modal.data.challenge &amp;&amp; modal.data.challenge.mode !== 'off') || (modal.kind === 'proxy' &amp;&amp; challengeGlobal &amp;&amp; challengeGlobal.mode !== 'off' &amp;&amp; !modal.data.challenge?.ignoreGlobal)"></span></a></li>
+                    <template x-if="modal.kind === 'proxy'"><li class="nav-item"><a href="#" class="nav-link" :class="modal.tab === 'traffic' && 'active'" @click.prevent="modal.tab = 'traffic'">Trafic<span class="tab-dot" x-show="modal.data.errorPage?.enabled || modal.data.hotlink?.enabled || modal.data.bandwidth?.enabled"></span></a></li></template>
                     <li class="nav-item ms-auto"><a href="#" class="nav-link" :class="modal.tab === 'advanced' && 'active'" @click.prevent="modal.tab = 'advanced'" title="Avancé"><i class="ti ti-settings fs-2"></i></a></li>
                   </ul>
                 </div>
@@ -1906,6 +1984,12 @@
                             <option value="">Publiquement accessible</option>
                             <template x-for="a in accessLists" :key="a.id"><option :value="a.id" :selected="a.id === modal.data.accessListId" x-text="a.name"></option></template>
                           </select>
+                        </div>
+                        <div class="mb-3">
+                          <label class="form-label">Tags</label>
+                          <input type="text" class="form-control" x-model="modal.data.tagsText" placeholder="média, maison" list="rpm-tags" maxlength="300">
+                          <datalist id="rpm-tags"><template x-for="t in allTags()" :key="t"><option :value="t"></option></template></datalist>
+                          <small class="form-hint">Séparés par des virgules. Pour filtrer et agir sur plusieurs hôtes à la fois.</small>
                         </div>
                         <div class="my-3">
                           <h4 class="py-2">Cache</h4>
@@ -2140,6 +2224,53 @@
                   </div>
 
                   <!-- Avancé -->
+                  <template x-if="modal.kind === 'proxy'">
+                  <div x-show="modal.tab === 'traffic'">
+                    <!-- Page d'erreur de l'hôte -->
+                    <div class="mb-4">
+                      <div class="d-flex align-items-center mb-2"><h4 class="m-0 me-auto"><i class="ti ti-file-alert me-1"></i>Page d'erreur</h4><label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" x-model="modal.data.errorPage.enabled"></label></div>
+                      <div class="text-secondary small mb-3">Votre page quand le service est injoignable ou en erreur. Le code d'erreur est conservé.</div>
+                      <div :class="!modal.data.errorPage.enabled &amp;&amp; 'opacity-50'">
+                        <div class="mb-3">
+                          <template x-for="c in [[502, '502 injoignable'], [503, '503 indisponible'], [504, '504 délai dépassé'], [500, '500 erreur interne']]" :key="c[0]">
+                            <label class="form-check form-check-inline"><input class="form-check-input" type="checkbox" :value="c[0]" x-model.number="modal.data.errorPage.codes" :disabled="!modal.data.errorPage.enabled"><span class="form-check-label" x-text="c[1]"></span></label>
+                          </template>
+                        </div>
+                        <div class="d-flex align-items-end mb-2">
+                          <label class="form-label mb-0 me-auto">Code HTML</label>
+                          <span class="small text-secondary me-2" x-text="fmtSize(new Blob([modal.data.errorPage.html || '']).size) + ' / 100 Ko'"></span>
+                          <button type="button" class="btn btn-sm" @click="modal.data._errPreview = !modal.data._errPreview"><i class="ti me-1" :class="modal.data._errPreview ? 'ti-code' : 'ti-eye'"></i><span x-text="modal.data._errPreview ? 'Code' : 'Aperçu'"></span></button>
+                        </div>
+                        <template x-if="!modal.data._errPreview"><textarea class="form-control font-monospace html-editor" rows="8" x-model="modal.data.errorPage.html" spellcheck="false" :disabled="!modal.data.errorPage.enabled" placeholder="<!doctype html>&#10;<h1>Service en maintenance</h1>"></textarea></template>
+                        <template x-if="modal.data._errPreview"><iframe class="html-preview" sandbox="" :srcdoc="modal.data.errorPage.html || '<p style=&quot;font-family:sans-serif;color:#888&quot;>Page vide</p>'" title="Aperçu de la page d'erreur"></iframe></template>
+                        <small class="form-hint">« 500 » remplace aussi les pages d'erreur de l'application elle-même.</small>
+                      </div>
+                    </div>
+                    <!-- Anti-hotlinking -->
+                    <div class="mb-4">
+                      <div class="d-flex align-items-center mb-2"><h4 class="m-0 me-auto"><i class="ti ti-photo-off me-1"></i>Anti-hotlinking</h4><label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" x-model="modal.data.hotlink.enabled"></label></div>
+                      <div class="text-secondary small mb-3">Refuse vos fichiers quand un autre site les affiche ou les intègre.</div>
+                      <div :class="!modal.data.hotlink.enabled &amp;&amp; 'opacity-50'">
+                        <div class="row">
+                          <div class="col-md-6 mb-3"><label class="form-label">Extensions protégées</label><input type="text" class="form-control font-monospace" x-model="modal.data.hotlink.extensionsText" :disabled="!modal.data.hotlink.enabled" placeholder="jpg png webp mp4"></div>
+                          <div class="col-md-6 mb-3"><label class="form-label">Autres sites autorisés</label><textarea class="form-control font-monospace" rows="2" x-model="modal.data.hotlink.allowedText" :disabled="!modal.data.hotlink.enabled" placeholder="exemple.fr&#10;*.exemple.fr"></textarea></div>
+                        </div>
+                        <label class="form-check form-switch"><input class="form-check-input" type="checkbox" x-model="modal.data.hotlink.allowEmpty" :disabled="!modal.data.hotlink.enabled"><span class="form-check-label">Autoriser les accès directs (sans site d'origine)</span></label>
+                      </div>
+                    </div>
+                    <!-- Bande passante -->
+                    <div class="mb-2">
+                      <div class="d-flex align-items-center mb-2"><h4 class="m-0 me-auto"><i class="ti ti-gauge me-1"></i>Bande passante</h4><label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" x-model="modal.data.bandwidth.enabled"></label></div>
+                      <div class="text-secondary small mb-3">Limite le débit des visiteurs. Le réseau local n'est jamais bridé.</div>
+                      <div class="row" :class="!modal.data.bandwidth.enabled &amp;&amp; 'opacity-50'">
+                        <div class="col-sm-4 mb-3"><label class="form-label">Débit par connexion</label><div class="input-group"><input type="number" min="0" max="10000" step="0.5" class="form-control" x-model.number="modal.data.bandwidth.mbps" :disabled="!modal.data.bandwidth.enabled"><span class="input-group-text">Mbit/s</span></div><small class="form-hint">0 : sans limite</small></div>
+                        <div class="col-sm-4 mb-3"><label class="form-label">Plein débit au début</label><div class="input-group"><input type="number" min="0" max="100000" class="form-control" x-model.number="modal.data.bandwidth.burstMb" :disabled="!modal.data.bandwidth.enabled"><span class="input-group-text">Mo</span></div><small class="form-hint">Pages et petites images rapides</small></div>
+                        <div class="col-sm-4 mb-3"><label class="form-label">Connexions par visiteur</label><input type="number" min="0" max="1000" class="form-control" x-model.number="modal.data.bandwidth.maxConn" :disabled="!modal.data.bandwidth.enabled"><small class="form-hint">0 : sans limite. Au-delà : 429</small></div>
+                      </div>
+                      <div class="small text-secondary" x-show="modal.data.bandwidth.enabled &amp;&amp; modal.data.bandwidth.mbps > 0 &amp;&amp; modal.data.bandwidth.maxConn > 0" x-text="`Un visiteur reçoit au plus ${+(modal.data.bandwidth.mbps * modal.data.bandwidth.maxConn).toFixed(1)} Mbit/s.`"></div>
+                    </div>
+                  </div>
+                  </template>
                   <div x-show="modal.tab === 'advanced'">
                     <label class="form-label">Configuration Nginx personnalisée</label>
                     <textarea class="form-control font-monospace" data-lang="nginx" spellcheck="false" rows="10" x-model="modal.data.advancedConfig" placeholder="# Directives ajoutées au bloc server&#10;client_max_body_size 10G;"></textarea>
@@ -2599,6 +2730,56 @@
       </div>
     </div>
     <div class="modal-backdrop show"></div>
+  </div>
+</template>
+
+<!-- Mode urgence -->
+<template x-if="lockdownModal">
+  <div>
+    <div class="modal modal-blur d-block" tabindex="-1" @mousedown.self="lockdownModal = null">
+      <div class="modal-dialog modal-dialog-scrollable">
+        <div class="modal-content">
+          <div class="modal-header"><h5 class="modal-title"><i class="ti ti-urgent text-danger me-1"></i>Mode urgence</h5><button type="button" class="btn-close" @click="lockdownModal = null"></button></div>
+          <div class="modal-body">
+            <template x-if="lockdownModal.state.active">
+              <div class="alert alert-danger">
+                <div class="fw-bold" x-text="lockdownModal.state.auto ? 'Activé automatiquement' : 'Actif'"></div>
+                <div class="small" x-text="`Depuis ${fmtAgo(lockdownModal.state.since)} par ${lockdownModal.state.by}` + (lockdownModal.state.until ? ` · fin ${fmtAgo(lockdownModal.state.until)}` : ' · jusqu\'à désactivation')"></div>
+                <div class="small" x-show="lockdownModal.state.reason" x-text="lockdownModal.state.reason"></div>
+                <button type="button" class="btn btn-sm btn-light mt-2" @click="setLockdown(false)">Désactiver</button>
+              </div>
+            </template>
+            <template x-if="!lockdownModal.state.active">
+              <div class="mb-4">
+                <p class="text-secondary mb-2">Ferme immédiatement l'accès depuis l'extérieur : tous les hôtes et le panel. Le réseau local et la liste blanche CrowdSec restent servis, les renouvellements Let's Encrypt aussi.</p>
+                <div class="d-flex flex-wrap gap-2 align-items-end">
+                  <div><label class="form-label">Durée</label><select class="form-select" x-model.number="lockdownModal.minutes"><option value="60">1 heure</option><option value="240">4 heures</option><option value="1440">24 heures</option><option value="0">Jusqu'à désactivation</option></select></div>
+                  <button type="button" class="btn btn-danger" @click="setLockdown(true)"><i class="ti ti-urgent me-1"></i>Activer le mode urgence</button>
+                </div>
+                <div class="small text-orange mt-2" x-show="!lockdownModal.local"><i class="ti ti-alert-triangle me-1"></i>Vous n'êtes pas sur le réseau local : vous perdrez l'accès au panel. Secours : <code>pct exec 120 -- rpm-proxy lockdown-off</code>.</div>
+              </div>
+            </template>
+            <h4 class="mb-1">Déclenchement automatique</h4>
+            <p class="text-secondary small">Sur un pic de trafic venant de l'extérieur, comparé à la moyenne de l'heure précédente.</p>
+            <label class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" x-model="lockdownModal.surge.enabled"><span class="form-check-label">Activer automatiquement</span></label>
+            <div class="row g-2" :class="!lockdownModal.surge.enabled &amp;&amp; 'opacity-50'">
+              <div class="col-6 col-md-3"><label class="form-label">Multiplicateur</label><div class="input-group"><span class="input-group-text">×</span><input type="number" min="3" max="100" class="form-control" x-model.number="lockdownModal.surge.factor"></div></div>
+              <div class="col-6 col-md-3"><label class="form-label">Requêtes/min</label><input type="number" min="100" class="form-control" x-model.number="lockdownModal.surge.minReqPerMin"></div>
+              <div class="col-6 col-md-3"><label class="form-label">Mo/min</label><input type="number" min="10" class="form-control" x-model.number="lockdownModal.surge.minMbPerMin"></div>
+              <div class="col-6 col-md-3"><label class="form-label">Durée (min)</label><input type="number" min="5" max="1440" class="form-control" x-model.number="lockdownModal.surge.minutes"></div>
+            </div>
+            <div class="form-hint mb-2" x-text="`Se déclenche si la dernière minute dépasse ×${lockdownModal.surge.factor} la moyenne ET au moins ${lockdownModal.surge.minReqPerMin} requêtes ou ${lockdownModal.surge.minMbPerMin} Mo.`"></div>
+            <div class="surge-meter small" x-show="lockdownModal.measure">
+              <div><span class="text-secondary">Dernière minute :</span> <strong x-text="`${lockdownModal.measure?.current.req ?? 0} req · ${fmtSize(lockdownModal.measure?.current.bytes ?? 0)}`"></strong></div>
+              <div><span class="text-secondary">Moyenne par minute :</span> <strong x-text="`${Math.round(lockdownModal.measure?.baseline.req ?? 0)} req · ${fmtSize(lockdownModal.measure?.baseline.bytes ?? 0)}`"></strong></div>
+              <div class="text-secondary" x-text="lockdownModal.measure?.armed ? 'Surveillance active' : `En apprentissage (${lockdownModal.measure?.historyMinutes ?? 0}/30 min)`"></div>
+            </div>
+          </div>
+          <div class="modal-footer"><button type="button" class="btn" @click="lockdownModal = null">Fermer</button><button type="button" class="btn btn-accent ms-auto" @click="saveSurge()">Enregistrer</button></div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-backdrop fade show"></div>
   </div>
 </template>
 

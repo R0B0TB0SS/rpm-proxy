@@ -30,6 +30,28 @@ http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/plain' });
     return res.end('# liste de test\n45.83.64.10\n10.0.0.0/8\n198.51.100.0/24\n2a0b:4140::/29 ; v6\n');
   }
+  // Gros fichier (bande passante) : /big?mb=N
+  if (req.url.startsWith('/big')) {
+    const mb = Number(new URL(req.url, 'http://x').searchParams.get('mb') || 1);
+    res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': mb * 1048576 });
+    return res.end(Buffer.alloc(mb * 1048576));
+  }
+  // Erreur renvoyée par le service lui-même : /status/503
+  const st = /^\/status\/(\d{3})/.exec(req.url);
+  if (st) {
+    res.writeHead(Number(st[1]), { 'content-type': 'text/plain' });
+    return res.end(`erreur ${st[1]} du service`);
+  }
+  // Faux Cert Spotter : /ct/v1/issuances (liste dans /tmp/e2e/ct.json, filtrée par « after »)
+  if (req.url.startsWith('/ct/v1/issuances')) {
+    const q = new URL(req.url, 'http://x').searchParams;
+    let list = [];
+    try { list = JSON.parse(fs.readFileSync('/tmp/e2e/ct.json', 'utf8')); } catch {}
+    const after = Number(q.get('after') || 0);
+    list = list.filter((c) => Number(c.id) > after && (c.dns_names || []).some((n) => n === q.get('domain') || n.endsWith(`.${q.get('domain')}`)));
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify(list));
+  }
   res.writeHead(200, { 'content-type': 'application/json' });
   res.end(JSON.stringify({ path: req.url, headers: req.headers }));
 }).listen(PORT, '127.0.0.1');

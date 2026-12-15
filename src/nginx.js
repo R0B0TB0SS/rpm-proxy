@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import crypto from 'node:crypto';
 import { config } from './config.js';
 import { store } from './store.js';
+import { isActive as lockdownActive } from './lockdown.js';
 import { bannedList, SENSITIVE, SCANNERS } from './crowdsec.js';
 import { allEntries as blocklistEntries } from './blocklists.js';
 import { rangesForCountries, LAN_V4_RANGES, LAN_V6_CIDRS } from './geoip.js';
@@ -145,7 +146,8 @@ function globalConf() {
   const lines = ['# Généré par RPM — ne pas modifier à la main',
     `log_format rpm_proxy '[$time_local] $upstream_status $status - $request_method $scheme $host "$request_uri" [Client $remote_addr] [Length $body_bytes_sent] [Gzip $gzip_ratio] [Sent-to $upstream_addr] "$http_user_agent" "$http_referer" [Cache $upstream_cache_status] [Block $rpm_block]';`,
     'map $http_upgrade $rpm_connection_upgrade {', '    default upgrade;', "    ''      close;", '}',
-    '# « $ » littéral pour les pages personnalisées (voir nginxQuoted)', 'geo $rpm_dollar {', '    default "$";', '}'];
+    '# « $ » littéral pour les pages personnalisées (voir nginxQuoted)', 'geo $rpm_dollar {', '    default "$";', '}',
+    'map $uri $rpm_acme_path {', '    default 0;', '    "~^/\\.well-known/acme-challenge/" 1;', '}'];
   for (const [name, value] of GLOBAL_DIRECTIVES) {
     if (existing.has(name) || skippedGlobals.has(name)) lines.push(`# ${name} : déjà défini dans la configuration nginx du système`);
     else lines.push(`${name} ${value};`);
@@ -313,6 +315,56 @@ function deniedLocation(listId) {
   return ['location @rpm_denied {', ...defaultSiteLines().map((x) => `    ${x}`), '}'].join('\n');
 }
 
+// ---------------------------- Pages d'erreur par hôte ----------------------------
+// Service amont en panne ou en erreur : votre page HTML, avec le code d'origine (502, 503…) conservé.
+export const ERROR_CODES = [500, 502, 503, 504];
+const errorPageOn = (h) => !!(h.errorPage?.enabled && h.errorPage.html && h.errorPage.codes?.length);
+function errorPageLines(h) {
+  if (!errorPageOn(h)) return [];
+  // proxy_intercept_errors : aussi pour les erreurs renvoyées par le service lui-même
+  return ['proxy_intercept_errors on;', `error_page ${h.errorPage.codes.join(' ')} @rpm_err_h${h.id};`];
+}
+function errorPageLocation(h) {
+  if (!errorPageOn(h)) return null;
+  return [`location @rpm_err_h${h.id} {`, '    default_type text/html;', '    charset utf-8;', '    add_header Cache-Control "no-store" always;', `    return 200 '${nginxQuoted(h.errorPage.html)}';`, '}'].join('\n');
+}
+
+// ---------------------------- Anti-hotlinking par hôte ----------------------------
+// Fichiers (images, vidéos…) refusés quand ils sont demandés depuis un autre site (en-tête Referer).
+export const HOTLINK_DEFAULT_EXT = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'svg', 'mp4', 'webm', 'mp3'];
+function hotlinkLines(h) {
+  const c = h.hotlink;
+  if (!c?.enabled || !c.extensions?.length) return [];
+  return [
+    '# Anti-hotlinking',
+    `valid_referers ${c.allowEmpty !== false ? 'none blocked ' : ''}server_names ${(c.allowed || []).join(' ')}`.trim() + ';',
+    'set $rpm_hl $invalid_referer;',
+    `if ($uri ~* "\\.(${c.extensions.join('|')})$") {`,
+    '    set $rpm_hl "${rpm_hl}x";',
+    '}',
+    'if ($rpm_hl = "1x") {',
+    '    set $rpm_block hotlink;',
+    '    return 403;',
+    '}',
+  ];
+}
+
+// ---------------------------- Bande passante par hôte ----------------------------
+// Débit maximal par connexion (le réseau local n'est jamais bridé), plein débit pour les premiers Mo,
+// connexions simultanées par visiteur (débit d'un visiteur ≈ débit × connexions).
+export const bwCfg = (h) => (h?.bandwidth?.enabled && (h.bandwidth.mbps > 0 || h.bandwidth.maxConn > 0) ? h.bandwidth : null);
+function bandwidthLines(h) {
+  const b = bwCfg(h);
+  if (!b) return [];
+  const l = ['# Bande passante'];
+  if (b.mbps > 0) {
+    l.push(`limit_rate $rpm_bw_h${h.id};`);
+    if (b.burstMb > 0) l.push(`limit_rate_after ${b.burstMb}m;`);
+  }
+  if (b.maxConn > 0) l.push(`limit_conn rpm_conn_h${h.id} ${b.maxConn};`, 'limit_conn_status 429;');
+  return l;
+}
+
 function proxyLocation(pathSpec, target, host, { extra = '', noAuth = false } = {}) {
   const lines = [`location ${pathSpec} {`];
   for (const a of accessListLines(host.accessListId, host)) lines.push(`    ${a}`);
@@ -321,6 +373,7 @@ function proxyLocation(pathSpec, target, host, { extra = '', noAuth = false } = 
   const cache = cacheCfg(host).mode === 'all' ? cacheLines(host) : [];
   for (const c of cache) lines.push(`    ${c}`);
   if ((auth.length && host.forwardAuth?.provider !== 'authelia') || cache.length) for (const x of hstsHeader(host)) lines.push(`    ${x}`);
+  for (const x of errorPageLines(host)) lines.push(`    ${x}`);
   lines.push(`    include ${D()}/snippets/proxy-headers.conf;`);
   if (host.websockets) lines.push(`    include ${D()}/snippets/websockets.conf;`);
   if (target.forwardScheme === 'https') lines.push('    proxy_ssl_server_name on;');
@@ -336,6 +389,7 @@ function assetsLocation(h) {
   const l = ['location ~* \\.(css|js|mjs|jpe?g|gif|png|webp|avif|woff2?|eot|ttf|otf|svg|ico|css\\.map|js\\.map)$ {'];
   for (const a of accessListLines(h.accessListId, h)) l.push(`    ${a}`);
   for (const a of forwardAuthLines(h)) l.push(`    ${a}`);
+  for (const x of errorPageLines(h)) l.push(`    ${x}`);
   l.push(`    include ${D()}/snippets/proxy-headers.conf;`);
   if (h.forwardScheme === 'https') l.push('    proxy_ssl_server_name on;');
   l.push(
@@ -617,6 +671,9 @@ function rateLimitConf() {
     if (h.enabled === false) continue;
     const c = rateCfg(h);
     if (c.general?.source === 'host') l.push(`limit_req_zone $rpm_rl_key zone=${c.general.zone}:5m rate=${c.general.rps}r/s;`);
+    const b = bwCfg(h);
+    if (b?.mbps > 0) l.push(`map $rpm_rl_exempt $rpm_bw_h${h.id} {`, `    default ${Math.round(b.mbps * 125000)};`, '    1 0;', '}');
+    if (b?.maxConn > 0) l.push(`limit_conn_zone $rpm_rl_key zone=rpm_conn_h${h.id}:2m;`);
     if (c.login) {
       const re = c.login.paths.map((p) => p.replace(/[.+?*()[\]{}|^$\\]/g, '\\$&')).join('|');
       l.push(`map "$rpm_rl_exempt:$uri" $rpm_rlx_key_h${h.id} {`, '    default "";', `    "~^0:(${re})" $binary_remote_addr;`, '}');
@@ -700,9 +757,12 @@ export function renderProxyHost(h) {
   // Variables de NPM : les extraits prévus pour NPM (Authentik, Authelia…) fonctionnent tels quels
   body.push(`set $forward_scheme ${h.forwardScheme};`, `set $server "${h.forwardHost}";`, `set $port ${h.forwardPort};`);
   if (h.blockExploits) body.push(`include ${D()}/snippets/block-exploits.conf;`);
+  body.push(...hotlinkLines(h), ...bandwidthLines(h));
   if (h.advancedConfig?.trim()) body.push('# --- Configuration avancée ---', h.advancedConfig.trim(), '# ---');
   const denied = deniedLocation(h.accessListId);
   if (denied) body.push(denied);
+  const errLoc = errorPageLocation(h);
+  if (errLoc) body.push(errLoc);
   body.push(...redirectLocations(h, 'p'));
   body.push(...forwardAuthServerParts(h));
   if (cacheCfg(h).mode === 'static') body.push(assetsLocation(h));
@@ -808,7 +868,9 @@ server {
   } catch { /* signalé par nginx -t si vraiment impossible */ }
   files['crowdsec/stream-deny.conf'] = ['# Clients bloqués par CrowdSec et listes communautaires (généré par RPM)', ...banned.map((ip) => `deny ${ip};`), ...(listed.length ? exempt.map((c) => `allow ${c};`) : []), ...listed.map((c) => `deny ${c};`), ''].join('\n');
   // $rpm_block : cause d'un refus, écrite dans le journal (vide = requête non bloquée)
-  files['snippets/crowdsec.conf'] = 'set $rpm_block "";\nif ($rpm_deny) {\n    set $rpm_block $rpm_deny;\n    return 403;\n}\n';
+  files['snippets/crowdsec.conf'] = 'set $rpm_block "";\nif ($rpm_deny) {\n    set $rpm_block $rpm_deny;\n    return 403;\n}\n'
+    // Mode urgence : connexion fermée pour tout ce qui ne vient pas du réseau local (sauf validations Let's Encrypt)
+    + (lockdownActive() ? '# Mode urgence\nset $rpm_ld "${rpm_rl_exempt}${rpm_acme_path}";\nif ($rpm_ld = "00") {\n    set $rpm_block lockdown;\n    return 444;\n}\n' : '');
   for (const al of d.accessLists || []) {
     files[`access/${al.id}.htpasswd`] = al.items.map((i) => `${i.username}:${i.hash}`).join('\n') + '\n';
   }

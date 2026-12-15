@@ -24,13 +24,15 @@ import { helperEnabled, helperCall } from './privileged.js';
 import QRCode from 'qrcode';
 import { registerEdge, globalChallenge, challengeCfg, linkState, linksCompatible, newLinkToken, scheduleLinkExpiry, challengeStats, edgeKey, DIFFICULTY } from './edge.js';
 import { knownCountries, countryOf as geoCountryOf, baseCountryOf, overrideOf, geoRefuses } from './geoip.js';
-import { hasOwnRootLocation, hostCacheDir, CUSTOM_STATUS } from './nginx.js';
+import { hasOwnRootLocation, hostCacheDir, CUSTOM_STATUS, ERROR_CODES, HOTLINK_DEFAULT_EXT } from './nginx.js';
 import * as crowdsec from './crowdsec.js';
 import net from 'node:net';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import * as updater from '../deploy/updater.mjs';
 import * as ghupdate from './ghupdate.js';
+import * as lockdown from './lockdown.js';
+import * as ct from './ct.js';
 
 const ADMIN_COOKIE = 'rpm_admin';
 const STATE_COOKIE = 'rpm_oidc_state';
@@ -293,6 +295,52 @@ function cacheInput(c, b) {
   return { mode, minutes, exclude, force: mode === 'all' && v.bool(c.force) };
 }
 
+// Tags d'un hôte : 10 au plus, lettres, chiffres, espaces, . _ -
+function tagsInput(list) {
+  const tags = v.stringList(Array.isArray(list) ? list : String(list || '').split(',')).map((t) => t.slice(0, 24));
+  for (const t of tags) if (!/^[\p{L}\p{N}][\p{L}\p{N} ._-]*$/u.test(t)) throw new v.ValidationError(`Tag invalide « ${t} » (lettres, chiffres, espaces, . _ -)`);
+  if (tags.length > 10) throw new v.ValidationError('10 tags au maximum par hôte');
+  return tags;
+}
+// Page d'erreur de l'hôte (service amont en panne)
+function errorPageInput(e) {
+  if (!e || typeof e !== 'object') return { enabled: false, html: '', codes: [502, 503, 504] };
+  const html = String(e.html || '').replace(/\0/g, '');
+  if (Buffer.byteLength(html) > 100 * 1024) throw new v.ValidationError('Page d\'erreur trop grande (100 Ko au plus)');
+  const codes = [...new Set((Array.isArray(e.codes) ? e.codes : []).map(Number))].filter((c) => ERROR_CODES.includes(c)).sort();
+  const enabled = v.bool(e.enabled);
+  if (enabled && !html.trim()) throw new v.ValidationError('Page d\'erreur : collez le code HTML de la page');
+  if (enabled && !codes.length) throw new v.ValidationError('Page d\'erreur : choisissez au moins un code (502, 503…)');
+  return { enabled, html, codes: codes.length ? codes : [502, 503, 504] };
+}
+// Anti-hotlinking : extensions protégées, sites autorisés en plus de l'hôte lui-même
+const REFERER_RE = /^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+function hotlinkInput(c) {
+  if (!c || typeof c !== 'object') return { enabled: false, extensions: [...HOTLINK_DEFAULT_EXT], allowed: [], allowEmpty: true };
+  const extensions = v.stringList(c.extensions).map((x) => x.toLowerCase().replace(/^\./, ''));
+  for (const x of extensions) if (!/^[a-z0-9]{1,8}$/.test(x)) throw new v.ValidationError(`Anti-hotlinking : extension invalide « ${x} »`);
+  if (extensions.length > 40) throw new v.ValidationError('Anti-hotlinking : 40 extensions au maximum');
+  const allowed = v.stringList(c.allowed).map((x) => x.toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, ''));
+  for (const x of allowed) if (!REFERER_RE.test(x)) throw new v.ValidationError(`Anti-hotlinking : site autorisé invalide « ${x} » (ex. exemple.fr ou *.exemple.fr)`);
+  if (allowed.length > 30) throw new v.ValidationError('Anti-hotlinking : 30 sites autorisés au maximum');
+  const enabled = v.bool(c.enabled);
+  if (enabled && !extensions.length) throw new v.ValidationError('Anti-hotlinking : indiquez au moins une extension');
+  return { enabled, extensions: extensions.length ? extensions : [...HOTLINK_DEFAULT_EXT], allowed, allowEmpty: c.allowEmpty !== false && c.allowEmpty !== 'false' };
+}
+// Bande passante : Mbit/s par connexion, plein débit pour les premiers Mo, connexions par visiteur
+function bandwidthInput(c) {
+  if (!c || typeof c !== 'object') return { enabled: false, mbps: 10, burstMb: 0, maxConn: 0 };
+  const mbps = Number(c.mbps || 0);
+  const burstMb = Number(c.burstMb || 0);
+  const maxConn = Number(c.maxConn || 0);
+  if (!(mbps >= 0 && mbps <= 10000)) throw new v.ValidationError('Bande passante : débit invalide (0 à 10 000 Mbit/s)');
+  if (!Number.isInteger(burstMb) || burstMb < 0 || burstMb > 100000) throw new v.ValidationError('Bande passante : plein débit initial invalide (0 à 100 000 Mo)');
+  if (!Number.isInteger(maxConn) || maxConn < 0 || maxConn > 1000) throw new v.ValidationError('Bande passante : connexions par visiteur invalides (0 à 1000)');
+  const enabled = v.bool(c.enabled);
+  if (enabled && !(mbps > 0) && !maxConn) throw new v.ValidationError('Bande passante : indiquez un débit ou un nombre de connexions');
+  return { enabled, mbps: Math.round(mbps * 100) / 100, burstMb, maxConn };
+}
+
 function proxyHostInput(b, selfId) {
   const domains = v.domainList(b.domains);
   assertDomainsFree(domains, 'proxyHosts', selfId);
@@ -338,6 +386,11 @@ function proxyHostInput(b, selfId) {
   h.http3 = v.bool(b.http3);
   h.cachingEnabled = h.cache.mode === 'static';
   h.redirects = redirectsInput(b.redirects);
+  // Absents de la requête (ancien client, intégration) : la valeur actuelle est conservée à la modification
+  if (b.tags !== undefined || !selfId) h.tags = tagsInput(b.tags);
+  if (b.errorPage !== undefined || !selfId) h.errorPage = errorPageInput(b.errorPage);
+  if (b.hotlink !== undefined || !selfId) h.hotlink = hotlinkInput(b.hotlink);
+  if (b.bandwidth !== undefined || !selfId) h.bandwidth = bandwidthInput(b.bandwidth);
   return h;
 }
 
@@ -446,7 +499,7 @@ const ownerOf = (x) => store.data.users.find((u) => u.id === x.ownerId) || store
 export const ROLES = { admin: 'Administrateur', manager: 'Gestionnaire', viewer: 'Lecture seule' };
 const RANK = { viewer: 1, manager: 2, admin: 3 };
 // Réservé aux administrateurs : comptes, paramètres, diagnostic, application manuelle de nginx
-const ADMIN_ONLY = [/^\/api\/users(\/|$)/, /^\/api\/settings(\/|$)/, /^\/api\/crowdsec\/settings$/, /^\/api\/crowdsec\/blocklists\//, /^\/api\/diagnostic$/, /^\/api\/nginx\//, /^\/api\/geo\/(update|reset)$/];
+const ADMIN_ONLY = [/^\/api\/ct\/settings$/, /^\/api\/lockdown(\/|$)/, /^\/api\/users(\/|$)/, /^\/api\/settings(\/|$)/, /^\/api\/crowdsec\/settings$/, /^\/api\/crowdsec\/blocklists\//, /^\/api\/diagnostic$/, /^\/api\/nginx\//, /^\/api\/geo\/(update|reset)$/];
 // Accessible à tous pour leur propre compte (pas avec un jeton d'API)
 const SELF = [/^\/api\/me$/, /^\/api\/tokens(\/|$)/];
 
@@ -591,6 +644,8 @@ export function buildAdmin() {
   // CrowdSec : un client bloqué n'accède pas non plus au panel
   app.addHook('onRequest', async (req) => {
     if (crowdsec.isDenied(req.ip)) throw httpError(403, 'Accès refusé');
+    // Mode urgence : panel accessible depuis le réseau local seulement
+    if (lockdown.isActive() && !lockdown.exempt(req.ip)) throw httpError(403, 'Mode urgence actif : panel accessible depuis le réseau local seulement');
   });
 
   // Anti-CSRF : toute requête qui modifie quelque chose doit venir du panel lui-même
@@ -643,6 +698,8 @@ export function buildAdmin() {
       roles: ROLES,
       localLogin: store.settings.localLoginEnabled,
       oidc: o.enabled ? { label: o.buttonLabel || 'Se connecter avec le SSO' } : null,
+      lockdown: u && lockdown.isActive() ? (({ since, until, auto, reason, by }) => ({ active: true, since, until, auto, reason, by }))(lockdown.state()) : null,
+      ctAlerts: u ? ct.unacknowledged() : 0,
     };
   });
 
@@ -1099,6 +1156,39 @@ export function buildAdmin() {
     }));
   };
   crud('proxy-hosts', 'proxyHosts', proxyHostInput, renderProxyHost, 'hôte proxy');
+  // Actions groupées sur plusieurs hôtes proxy : une seule application de la configuration nginx
+  const BULK = ['enable', 'disable', 'delete', 'access-list', 'add-tag', 'remove-tag'];
+  app.post('/api/proxy-hosts/bulk', async (req) => {
+    const b = req.body || {};
+    const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(Number))];
+    if (!ids.length || ids.length > 500) throw new v.ValidationError('Sélectionnez au moins un hôte');
+    if (!BULK.includes(b.action)) throw new v.ValidationError('Action groupée inconnue');
+    const tag = ['add-tag', 'remove-tag'].includes(b.action) ? tagsInput([b.value])[0] : null;
+    if (['add-tag', 'remove-tag'].includes(b.action) && !tag) throw new v.ValidationError('Indiquez le tag');
+    const listId = b.action === 'access-list' ? accessListRef(b.value) : null;
+    return mutate((d) => {
+      const hosts = d.proxyHosts.filter((h) => ids.includes(h.id));
+      if (hosts.length !== ids.length) throw httpError(404, 'Hôte introuvable');
+      for (const h of hosts) {
+        if (b.action === 'enable') h.enabled = true;
+        else if (b.action === 'disable') h.enabled = false;
+        else if (b.action === 'access-list') h.accessListId = listId;
+        else if (b.action === 'add-tag') {
+          if (!(h.tags || []).includes(tag)) h.tags = [...(h.tags || []), tag];
+          if (h.tags.length > 10) throw new v.ValidationError(`${h.domains[0]} : 10 tags au maximum`);
+        } else if (b.action === 'remove-tag') h.tags = (h.tags || []).filter((t) => t !== tag);
+        if (b.action !== 'delete') h.updatedAt = new Date().toISOString();
+      }
+      if (b.action === 'delete') {
+        d.proxyHosts = d.proxyHosts.filter((h) => !ids.includes(h.id));
+        d.accessLinks = (d.accessLinks || []).filter((l) => !ids.includes(l.hostId));
+        setTimeout(() => ids.forEach((id) => removeHostCaches(id)), 2000).unref();
+      }
+      const what = { enable: 'activés', disable: 'désactivés', delete: 'supprimés', 'access-list': `liste d'accès : ${listId ? d.accessLists.find((a) => a.id === listId)?.name : 'aucune'}`, 'add-tag': `tag « ${tag} » ajouté`, 'remove-tag': `tag « ${tag} » retiré` }[b.action];
+      audit(req, `hôtes proxy (${hosts.length}) : ${what}`, hosts.map((h) => h.domains[0]).join(', ').slice(0, 300));
+      return { ok: true, count: hosts.length };
+    });
+  });
   // Vider le cache d'un hôte : nouveau dossier de cache, l'ancien est supprimé après rechargement
   // ------------------------- Liens d'accès temporaires -------------------------
   const LINK_HOURS = { 1: '1 heure', 24: '24 heures', 72: '3 jours', 168: '7 jours', 720: '30 jours' };
@@ -1247,6 +1337,68 @@ export function buildAdmin() {
       throw httpError(404, 'Journal introuvable');
     }
   });
+  // Surveillance Certificate Transparency : consultation et acquittement (gestionnaires), réglages (admins)
+  app.get('/api/ct', async () => ct.status());
+  app.post('/api/ct/check', async () => ct.check());
+  app.post('/api/ct/alerts/:id/ack', async (req) => {
+    const id = String(req.params.id) === 'all' ? 'all' : Number(req.params.id);
+    const list = ct.acknowledge(id, { trust: v.bool(req.body?.trust) });
+    if (!list) throw httpError(404, 'Alerte introuvable');
+    audit(req, v.bool(req.body?.trust) ? 'certificat reconnu comme le vôtre (CT)' : 'alerte de certificat acquittée (CT)', id === 'all' ? 'toutes' : list[0].names.slice(0, 3).join(', '));
+    return ct.status();
+  });
+  app.put('/api/ct/settings', async (req) => {
+    const b = req.body || {};
+    const c = ct.settings();
+    const dom = (x) => {
+      const n = String(x).trim().toLowerCase().replace(/^\*\./, '');
+      if (!/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(n)) throw new v.ValidationError(`Domaine invalide « ${x} » (ex. exemple.be)`);
+      return n;
+    };
+    const next = {
+      enabled: b.enabled === undefined ? c.enabled : v.bool(b.enabled),
+      domains: b.domains === undefined ? c.domains : v.stringList(b.domains).map(dom).slice(0, 20),
+      ignore: b.ignore === undefined ? c.ignore : v.stringList(b.ignore).map((x) => (String(x).trim().startsWith('*.') ? `*.${dom(x)}` : dom(x))).slice(0, 50),
+    };
+    store.settings.ct = next;
+    ct.onSettingsChanged();
+    store.save();
+    audit(req, 'surveillance des certificats modifiée', next.enabled ? `domaines : ${ct.domains().join(', ') || 'aucun'}` : 'désactivée');
+    return next.enabled ? ct.check() : ct.status();
+  });
+
+  // Mode urgence (administrateurs, aussi par jeton d'API pour une automatisation Home Assistant)
+  app.get('/api/lockdown', async () => ({ ...lockdown.state(), surge: lockdown.surgeStatus() }));
+  app.post('/api/lockdown', async (req) => {
+    const b = req.body || {};
+    if (v.bool(b.active)) {
+      const minutes = Number(b.minutes || 0);
+      if (!lockdown._DURATIONS.includes(minutes)) throw new v.ValidationError('Durée invalide');
+      await lockdown.activate({ by: req.user.email + (req.token ? ` (jeton « ${req.token.name} »)` : ''), minutes, reason: String(b.reason || '').slice(0, 200) });
+    } else await lockdown.deactivate({ by: req.user.email + (req.token ? ` (jeton « ${req.token.name} »)` : '') });
+    return { ...lockdown.state(), surge: lockdown.surgeStatus() };
+  });
+  app.put('/api/lockdown/settings', async (req) => {
+    const b = req.body || {};
+    const c = lockdown.surgeCfg();
+    const n = (x, min, max, label) => {
+      const val = Number(x);
+      if (!Number.isFinite(val) || val < min || val > max) throw new v.ValidationError(`${label} : valeur entre ${min} et ${max}`);
+      return val;
+    };
+    const next = {
+      enabled: b.enabled === undefined ? c.enabled : v.bool(b.enabled),
+      factor: b.factor === undefined ? c.factor : n(b.factor, 3, 100, 'Multiplicateur'),
+      minReqPerMin: b.minReqPerMin === undefined ? c.minReqPerMin : Math.round(n(b.minReqPerMin, 100, 1e7, 'Requêtes par minute')),
+      minMbPerMin: b.minMbPerMin === undefined ? c.minMbPerMin : Math.round(n(b.minMbPerMin, 10, 1e6, 'Mo par minute')),
+      minutes: b.minutes === undefined ? c.minutes : Math.round(n(b.minutes, 5, 1440, 'Durée')),
+    };
+    store.settings.surge = next;
+    store.save();
+    audit(req, 'mode urgence automatique modifié', next.enabled ? `×${next.factor}, ${next.minReqPerMin} req/min, ${next.minMbPerMin} Mo/min, ${next.minutes} min` : 'désactivé');
+    return { ...lockdown.state(), surge: lockdown.surgeStatus() };
+  });
+
   // Mises à jour publiées sur GitHub : l'archive téléchargée suit le même circuit que l'envoi manuel
   // (signature vérifiée par l'assistant root, puis confirmation de l'administrateur avant installation).
   ghupdate.start(RPM_VERSION);

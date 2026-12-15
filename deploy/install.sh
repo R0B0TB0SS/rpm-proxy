@@ -146,7 +146,7 @@ NGX_DIR=$(grep -oP '^RPM_NGINX_DIR=\K.*' "$ENV_FILE")
 cat > /usr/local/bin/rpm-proxy <<'EOF'
 #!/usr/bin/env bash
 # Outil en ligne de commande (en root) :
-#   rpm-proxy reset-admin [email] | reset-2fa <email> | geo-off | crowdsec-unban <ip|all> | apply | backup
+#   rpm-proxy reset-admin [email] | reset-2fa <email> | geo-off | lockdown-off | crowdsec-unban <ip|all> | apply | backup
 #   rpm-proxy update <archive.tar.gz> [--oui] [--non-signee] | rollback [version] | update-status | trust-key <cle.pub>
 # Les commandes s'exécutent sous l'utilisateur rpm-proxy (les données gardent le bon propriétaire).
 set -a; . /etc/rpm-proxy/rpm-proxy.env; set +a
@@ -156,7 +156,7 @@ case "${1:-}" in
   # Mise à jour : en root, indépendante du service RPM et de l'assistant (fonctionne même s'ils sont arrêtés)
   update|rollback|update-status|trust-key)
     exec node /opt/rpm-proxy/deploy/updater.mjs "$@" ;;
-  reset-admin|reset-2fa|geo-off|crowdsec-unban)
+  reset-admin|reset-2fa|geo-off|lockdown-off|crowdsec-unban)
     systemctl stop rpm-proxy
     rc=0; as_rpm "$@" || rc=$?
     systemctl start rpm-proxy

@@ -12,7 +12,7 @@ HELPER=${HELPER:-0}; RESTORE=
 NG=$DATA/nginx; ACME=$DATA/acme; LE=/tmp/e2e-le; SOCK=/run/rpm-helper-e2e.sock
 [[ $HELPER == 1 ]] && { NG=/etc/nginx/rpm-e2e; ACME=/tmp/e2e-acme; }
 export FAKE_CERTBOT_LOG=/tmp/e2e-certbot.log
-ENVV="RPM_DATA_DIR=$DATA RPM_LOG_DIR=$RPM_LOG_DIR RPM_ADMIN_PORT=8081 RPM_ALLOW_INSECURE_OIDC=1 RPM_GEO_URL=http://127.0.0.1:9000/dbip-{ym}.csv.gz RPM_CERTBOT_BIN=$PWD/tests/fake-certbot.mjs RPM_LETSENCRYPT_DIR=$LE RPM_ACME_WEBROOT=$ACME"
+ENVV="RPM_CT_API=http://127.0.0.1:9000/ct RPM_DATA_DIR=$DATA RPM_LOG_DIR=$RPM_LOG_DIR RPM_ADMIN_PORT=8081 RPM_ALLOW_INSECURE_OIDC=1 RPM_GEO_URL=http://127.0.0.1:9000/dbip-{ym}.csv.gz RPM_CERTBOT_BIN=$PWD/tests/fake-certbot.mjs RPM_LETSENCRYPT_DIR=$LE RPM_ACME_WEBROOT=$ACME"
 [[ $HELPER == 1 ]] && ENVV="$ENVV RPM_NGINX_DIR=$NG RPM_HELPER_SOCKET=$SOCK"
 start_rpm() {
   if [[ $HELPER == 1 ]]; then runuser -u rpm-proxy -- env $ENVV node src/index.js serve >> /tmp/e2e/rpm-proxy.log 2>&1 &
@@ -634,6 +634,70 @@ check "filtre Blocage : valeur inconnue ignorée" '[[ $(api GET "/api/dashboard/
 check "domaine inconnu fermé (444) : compté « Hôte inconnu »" 'node --input-type=module -e "import { parseLine } from \"./src/stats.js\"; process.exit(parseLine(\"[12/Dec/2026:21:00:00 +0100] - 444 - GET http x \\\"/boaform/admin\\\" [Client 200.81.182.50] [Length 0] [Gzip -] [Sent-to -] \\\"-\\\" \\\"-\\\"\").block === \"unknown\" ? 0 : 1)"'
 check "en direct : requête bloquée marquée" 'sleep 2.5; [[ $(api GET /api/live) == *"\"block\":\"crowdsec\""* ]]'
 api DELETE /api/crowdsec/decisions/$BDID >/dev/null; api DELETE /api/proxy-hosts/$BLK >/dev/null; sleep 1
+
+echo "== Pages d erreur, anti-hotlinking, bande passante (par hôte)"
+cat > /tmp/e2e/err.html <<'HTML'
+<!doctype html><html><body><h1>Service en pause</h1><p>Prix : $0 — l'équipe revient vite \o/</p></body></html>
+HTML
+FH=$(node -e "console.log(JSON.stringify({domains:'feat.test.lan',forwardHost:'127.0.0.1',forwardPort:9000,tags:['média','test'],errorPage:{enabled:true,codes:[502,503,504],html:require('fs').readFileSync('/tmp/e2e/err.html','utf8')},hotlink:{enabled:true,extensions:'png\nmp4',allowed:'ami.example.org',allowEmpty:true},bandwidth:{enabled:true,mbps:8,burstMb:0,maxConn:2}}))")
+FID=$(api POST /api/proxy-hosts "$FH" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
+RF="--resolve feat.test.lan:80:127.0.0.1"
+ff() { curl -s -o /tmp/e2e/ff.out -w "%{http_code}" $RF "$@"; }
+check "hôte avec tags, page d erreur, anti-hotlinking et bande passante créé" '[[ -n $FID ]] && [[ $(api GET /api/proxy-hosts) == *"\"tags\":[\"média\",\"test\"]"* ]]'
+check "page d erreur : erreur 503 du service → votre page, code 503 conservé, contenu exact" '[[ $(ff http://feat.test.lan/status/503) == 503 ]] && cmp -s /tmp/e2e/err.html /tmp/e2e/ff.out'
+check "page d erreur : code non choisi (500) → réponse du service inchangée" '[[ $(ff http://feat.test.lan/status/500) == 500 && $(cat /tmp/e2e/ff.out) == "erreur 500 du service" ]]'
+check "page d erreur : validation (HTML vide, code non prévu ignoré)" '[[ $(api PUT /api/proxy-hosts/$FID "{\"domains\":\"feat.test.lan\",\"forwardHost\":\"127.0.0.1\",\"forwardPort\":9000,\"errorPage\":{\"enabled\":true,\"html\":\"\",\"codes\":[502]}}") == *"collez le code HTML"* ]]'
+check "anti-hotlinking : image demandée depuis un autre site refusée (403)" '[[ $(ff -e https://pirate.example.com/page http://feat.test.lan/photo.png) == 403 ]]'
+check "anti-hotlinking : depuis le site lui-même, un site autorisé ou sans Referer → servie" '[[ $(ff -e http://feat.test.lan/ http://feat.test.lan/photo.png) == 200 && $(ff -e https://ami.example.org/x http://feat.test.lan/photo.PNG) == 200 && $(ff http://feat.test.lan/photo.png) == 200 ]]'
+check "anti-hotlinking : autre extension non concernée" '[[ $(ff -e https://pirate.example.com/ http://feat.test.lan/page.html) == 200 ]]'
+check "anti-hotlinking : site autorisé invalide refusé" '[[ $(api PUT /api/proxy-hosts/$FID "{\"domains\":\"feat.test.lan\",\"forwardHost\":\"127.0.0.1\",\"forwardPort\":9000,\"hotlink\":{\"enabled\":true,\"extensions\":\"png\",\"allowed\":\"pas un site/\"}}") == *"site autorisé invalide"* ]]'
+SPEED=$(curl -s -o /dev/null -w "%{speed_download}" --interface $FR $RF http://feat.test.lan/big?mb=3); SPEED=${SPEED%.*}
+check "bande passante : visiteur extérieur bridé à 8 Mbit/s (~1 Mo/s)" '[[ $SPEED -gt 700000 && $SPEED -lt 1300000 ]]'
+LSPEED=$(curl -s -o /dev/null -w "%{speed_download}" $RF http://feat.test.lan/big?mb=3); LSPEED=${LSPEED%.*}
+check "bande passante : réseau local jamais bridé" '[[ $LSPEED -gt 5000000 ]]'
+BWP=(); for i in 1 2 3; do curl -s -o /dev/null --interface $FR $RF http://feat.test.lan/big?mb=3 & BWP+=($!); done; sleep 0.6
+C3=$(curl -s -o /dev/null -w "%{http_code}" --interface $FR $RF http://feat.test.lan/); wait "${BWP[@]}"
+check "bande passante : au-delà de 2 connexions simultanées par visiteur → 429" '[[ $C3 == 429 ]]'
+check "modification sans les nouveaux champs : tags et réglages conservés" '[[ $(api PUT /api/proxy-hosts/$FID "{\"domains\":\"feat.test.lan\",\"forwardHost\":\"127.0.0.1\",\"forwardPort\":9000}") == *"\"tags\":[\"média\",\"test\"]"*"\"hotlink\":{\"enabled\":true"* ]]'
+
+echo "== Tags et actions groupées"
+G1=$(api POST /api/proxy-hosts '{"domains":"g1.test.lan","forwardHost":"127.0.0.1","forwardPort":9000}' | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
+G2=$(api POST /api/proxy-hosts '{"domains":"g2.test.lan","forwardHost":"127.0.0.1","forwardPort":9000}' | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
+check "tag invalide refusé" '[[ $(api POST /api/proxy-hosts/bulk "{\"ids\":[$G1],\"action\":\"add-tag\",\"value\":\"<script>\"}") == *"Tag invalide"* ]]'
+api POST /api/proxy-hosts/bulk "{\"ids\":[$G1,$G2],\"action\":\"add-tag\",\"value\":\"lot\"}" >/dev/null
+api POST /api/proxy-hosts/bulk "{\"ids\":[$G1,$G2],\"action\":\"disable\"}" >/dev/null
+check "groupé : tag ajouté et hôtes désactivés (plus servis par l application)" '[[ $(api GET /api/proxy-hosts/$G1) == *"\"tags\":[\"lot\"]"* && $(api GET /api/proxy-hosts/$G1) == *"\"enabled\":false"* && $(api GET /api/proxy-hosts/$G2) == *"\"enabled\":false"* ]] && [[ $(curl -s --resolve g1.test.lan:80:127.0.0.1 http://g1.test.lan/) != *"\"headers\""* ]]'
+LID1=$(api GET /api/access-lists | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
+api POST /api/proxy-hosts/bulk "{\"ids\":[$G1,$G2],\"action\":\"enable\"}" >/dev/null
+api POST /api/proxy-hosts/bulk "{\"ids\":[$G1,$G2],\"action\":\"access-list\",\"value\":$LID1}" >/dev/null
+check "groupé : réactivés et liste d accès appliquée" '[[ $(api GET /api/proxy-hosts/$G2) == *"\"accessListId\":$LID1"*"\"enabled\":true"* || $(api GET /api/proxy-hosts/$G2) == *"\"enabled\":true"*"\"accessListId\":$LID1"* ]]'
+check "groupé : lecture seule refusée, audit enregistré" '[[ $(curl -s -o /dev/null -w "%{http_code}" -b $JV -H "content-type: application/json" -d "{\"ids\":[$G1],\"action\":\"delete\"}" $ADMIN/api/proxy-hosts/bulk) == 40[13] ]] && [[ $(api GET /api/audit) == *"hôtes proxy (2) : tag « lot » ajouté"* ]]'
+api POST /api/proxy-hosts/bulk "{\"ids\":[$G1,$G2],\"action\":\"delete\"}" >/dev/null
+check "groupé : suppression" '[[ $(api GET /api/proxy-hosts) != *g1.test.lan* && $(api GET /api/proxy-hosts) != *g2.test.lan* ]]'
+
+echo "== Mode urgence"
+check "urgence : réservé aux administrateurs" '[[ $(curl -s -o /dev/null -w "%{http_code}" -b $JM -H "content-type: application/json" -d "{\"active\":true}" $ADMIN/api/lockdown) == 403 ]]'
+api POST /api/lockdown '{"active":true,"minutes":60}' >/dev/null
+check "urgence active : extérieur coupé (444) sur les hôtes et le site par défaut" '[[ $(curl -s -o /dev/null -w "%{http_code}" --interface $FR $RF http://feat.test.lan/) == 000 && $(curl -s -o /dev/null -w "%{http_code}" --interface $FR --resolve x.test.lan:80:$FR http://x.test.lan/) == 000 ]]'
+check "urgence active : réseau local servi, validation Let s Encrypt possible" '[[ $(ff http://feat.test.lan/) == 200 ]] && [[ $(curl -s -o /dev/null -w "%{http_code}" --interface $FR $RF http://feat.test.lan/.well-known/acme-challenge/test) != 000 ]]'
+check "urgence active : panel refusé depuis l extérieur, bandeau signalé" '[[ $(curl -s -o /dev/null -w "%{http_code}" --interface $FR $ADMIN/api/auth/status) == 403 ]] && [[ $(api GET /api/auth/status) == *"\"lockdown\":{\"active\":true"* ]]'
+api POST /api/lockdown '{"active":false}' >/dev/null
+check "urgence désactivée : extérieur de nouveau servi, audit" '[[ $(curl -s -o /dev/null -w "%{http_code}" --interface $FR $RF http://feat.test.lan/) == 200 ]] && [[ $(api GET /api/audit) == *"mode urgence désactivé"*"mode urgence activé"* ]]'
+check "urgence automatique : réglages validés" '[[ $(api PUT /api/lockdown/settings "{\"factor\":1}") == *"Multiplicateur"* && $(api PUT /api/lockdown/settings "{\"enabled\":true,\"factor\":8,\"minutes\":60}") == *"\"factor\":8"* ]]'
+
+echo "== Surveillance Certificate Transparency"
+PUB=$(node -e "const fs=require('fs'),c=require('crypto');const f=require('child_process').execSync('ls $LE/live/*/fullchain.pem | head -1').toString().trim();const p=fs.readFileSync(f,'utf8').match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/)[0];console.log(c.createHash('sha256').update(new c.X509Certificate(p).publicKey.export({type:'spki',format:'der'})).digest('hex'))")
+# Vérification sans domaine public (terminée sans attente) : ne doit pas figer les vérifications suivantes
+api POST /api/ct/check >/dev/null
+echo '[{"id":"100","dns_names":["old.surveille.be"],"pubkey_sha256":"aa","issuer":{"friendly_name":"Ancienne AC"}}]' > /tmp/e2e/ct.json
+check "CT : domaine choisi, historique pris comme référence (pas d alerte)" '[[ $(api PUT /api/ct/settings "{\"enabled\":true,\"domains\":\"surveille.be\",\"ignore\":\"*.autre.surveille.be\"}") == *"\"alerts\":[]"* ]]'
+echo "[{\"id\":\"100\",\"dns_names\":[\"old.surveille.be\"],\"pubkey_sha256\":\"aa\"},{\"id\":\"101\",\"dns_names\":[\"www.surveille.be\"],\"pubkey_sha256\":\"$PUB\",\"issuer\":{\"friendly_name\":\"Let's Encrypt\"}},{\"id\":\"102\",\"dns_names\":[\"pirate.surveille.be\"],\"pubkey_sha256\":\"bb\",\"issuer\":{\"friendly_name\":\"Autre AC\"}},{\"id\":\"103\",\"dns_names\":[\"mail.autre.surveille.be\"],\"pubkey_sha256\":\"cc\"}]" > /tmp/e2e/ct.json
+CTR=$(api POST /api/ct/check)
+check "CT : certificat inconnu signalé, le vôtre (même clé) et les noms ignorés non" '[[ $CTR == *"pirate.surveille.be"*"Autre AC"* && $CTR != *"www.surveille.be"* && $CTR != *"mail.autre"* ]] && [[ $(api GET /api/auth/status) == *"\"ctAlerts\":1"* ]]'
+CTA=$(echo "$CTR" | grep -o '"alerts":\[{"id":[0-9]*' | grep -o '[0-9]*$')
+api POST /api/ct/alerts/$CTA/ack '{"trust":true}' >/dev/null
+check "CT : alerte acquittée (« c est le mien »), compteur à zéro, réglages réservés aux admins" '[[ $(api GET /api/auth/status) == *"\"ctAlerts\":0"* ]] && [[ $(curl -s -o /dev/null -w "%{http_code}" -b $JM -H "content-type: application/json" -X PUT -d "{}" $ADMIN/api/ct/settings) == 403 ]]'
+api DELETE /api/proxy-hosts/$FID >/dev/null
 
 for a in $BE $FR $BL $PR; do ip addr del $a/32 dev lo 2>/dev/null; done; trap "${RESTORE:-true}" EXIT
 

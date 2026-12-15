@@ -75,12 +75,14 @@ export async function check() {
         },
       };
     } catch (e) {
-      state = { ...state, checkedAt: new Date().toISOString(), error: e.name === 'TimeoutError' ? 'GitHub ne répond pas' : e.message };
-    } finally {
-      checking = null;
+      state = { ...state, checkedAt: new Date().toISOString(), error: e.name === 'TimeoutError' ? 'GitHub ne répond pas' : e.message === 'fetch failed' ? 'GitHub injoignable (connexion Internet du conteneur ?)' : e.message };
     }
     return status();
   })();
+  // Remis à zéro une fois terminé (même si la vérification s'est faite sans attente)
+  checking.finally(() => {
+    checking = null;
+  });
   return checking;
 }
 
