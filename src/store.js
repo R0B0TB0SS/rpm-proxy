@@ -9,7 +9,9 @@ const SECRET_FILE = () => path.join(config.dataDir, 'secret.key');
 
 export const defaultSettings = () => ({
   letsencryptEmail: '',
-  defaultSite: 'congratulations', // congratulations | 404 | 444 | redirect
+  defaultSite: 'congratulations', // congratulations | 404 | 444 | redirect | custom
+  defaultHtml: '', // page personnalisée (defaultSite = custom)
+  defaultHtmlStatus: 200, // code HTTP de la page personnalisée
   defaultRedirect: '',
   localLoginEnabled: true,
   adminSessionHours: 12,

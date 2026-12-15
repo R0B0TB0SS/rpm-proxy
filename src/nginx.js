@@ -144,7 +144,8 @@ function globalConf() {
   const existing = systemDirectives();
   const lines = ['# Généré par RPM — ne pas modifier à la main',
     `log_format rpm_proxy '[$time_local] $upstream_status $status - $request_method $scheme $host "$request_uri" [Client $remote_addr] [Length $body_bytes_sent] [Gzip $gzip_ratio] [Sent-to $upstream_addr] "$http_user_agent" "$http_referer" [Cache $upstream_cache_status] [Block $rpm_block]';`,
-    'map $http_upgrade $rpm_connection_upgrade {', '    default upgrade;', "    ''      close;", '}'];
+    'map $http_upgrade $rpm_connection_upgrade {', '    default upgrade;', "    ''      close;", '}',
+    '# « $ » littéral pour les pages personnalisées (voir nginxQuoted)', 'geo $rpm_dollar {', '    default "$";', '}'];
   for (const [name, value] of GLOBAL_DIRECTIVES) {
     if (existing.has(name) || skippedGlobals.has(name)) lines.push(`# ${name} : déjà défini dans la configuration nginx du système`);
     else lines.push(`${name} ${value};`);
@@ -281,12 +282,25 @@ function accessListLines(listId, h = null) {
 }
 
 // Réponse du site par défaut (Paramètres → Site par défaut), réutilisée pour les refus d'accès
+export const CUSTOM_STATUS = [200, 400, 401, 403, 404, 410, 429, 444, 451, 500, 502, 503];
+export function nginxQuoted(text) {
+  // Sauts de ligne écrits \n, \r : la chaîne tient sur une ligne (aucune réindentation ne peut la modifier)
+  return String(text).replace(/\0/g, '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\$/g, '${rpm_dollar}').replace(/\r/g, '\\r').replace(/\n/g, '\\n');
+}
 function defaultSiteLines() {
   const st = store.settings;
   switch (st.defaultSite) {
     case '404': return ['return 404;'];
     case '444': return ['return 444;'];
     case 'redirect': return [st.defaultRedirect ? `return 302 ${st.defaultRedirect};` : 'return 404;'];
+    // Page personnalisée : le code HTML est placé dans une chaîne nginx entre apostrophes.
+    // \ et ' sont échappés (la chaîne ne peut pas se terminer plus tôt), sauts de ligne en \n ; $ devient ${rpm_dollar}
+    // (variable valant « $ », définie dans global.conf) pour que nginx n'interprète aucune variable.
+    case 'custom': {
+      const code = CUSTOM_STATUS.includes(Number(st.defaultHtmlStatus)) ? Number(st.defaultHtmlStatus) : 200;
+      if (code === 444 || !st.defaultHtml) return [`return ${code === 444 ? 444 : 404};`];
+      return ['default_type text/html;', 'charset utf-8;', `return ${code} '${nginxQuoted(st.defaultHtml)}';`];
+    }
     // Page « Félicitations » servie par nginx lui-même : aucun fichier à lire dans les données de RPM
     // (dossier privé de l'utilisateur rpm-proxy dans l'installation sans root)
     default: return ['default_type text/html;', 'charset utf-8;', `return 200 '${CONGRATS.replace(/'/g, "\\'")}';`];

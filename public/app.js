@@ -1,5 +1,5 @@
 // Interface RPM — mise en page calquée sur Nginx Proxy Manager 2.17 (Tabler), pilotée par Alpine.js
-const VERSION = '0.7.8';
+const VERSION = '0.7.9';
 
 const blank = {
   proxy: () => ({ domains: [], forwardScheme: 'http', forwardHost: '', forwardPort: 80, certificateId: '', accessListId: '', sslForced: false, http2: false, hsts: false, hstsSubdomains: false, websockets: false, blockExploits: false, cachingEnabled: false, advancedConfig: '', locations: [], enabled: true, geo: { mode: 'off', countries: [] }, forwardAuth: { enabled: false, provider: 'authentik', url: '', excludePaths: [] } }),
@@ -132,6 +132,8 @@ window.rpmApp = () => ({
   updStaged: null,
   updBusy: false,
   gh: null, // mises à jour publiées sur GitHub
+  defaultPreview: false,
+  customStatuses: [[200, '200 — OK'], [400, '400 — Requête invalide'], [401, '401 — Non autorisé'], [403, '403 — Interdit'], [404, '404 — Introuvable'], [410, '410 — Supprimé'], [429, '429 — Trop de requêtes'], [444, '444 — Fermer sans répondre'], [451, '451 — Indisponible pour raisons légales'], [500, '500 — Erreur du serveur'], [502, '502 — Mauvaise passerelle'], [503, '503 — Service indisponible']],
   ghForm: { repo: '', token: '', enabled: true },
   ghBusy: '',
   ghEdit: false,
@@ -2098,7 +2100,7 @@ window.rpmApp = () => ({
   async saveGeneral() {
     try {
       const s = this.settings;
-      const r = await this.api('PUT', '/api/settings/general', { letsencryptEmail: s.letsencryptEmail, defaultSite: s.defaultSite, defaultRedirect: s.defaultRedirect, adminSessionHours: s.adminSessionHours, gravatar: s.gravatar, trustedProxies: s.trustedProxiesText ?? lines(s.trustedProxies) });
+      const r = await this.api('PUT', '/api/settings/general', { letsencryptEmail: s.letsencryptEmail, defaultSite: s.defaultSite, defaultRedirect: s.defaultRedirect, defaultHtml: s.defaultHtml ?? '', defaultHtmlStatus: s.defaultHtmlStatus ?? 200, adminSessionHours: s.adminSessionHours, gravatar: s.gravatar, trustedProxies: s.trustedProxiesText ?? lines(s.trustedProxies) });
       await this.refreshAuth();
       this.settings = { ...r, currentOrigin: s.currentOrigin, trustedProxiesText: lines(r.trustedProxies) };
       if (this.settingsTab === 'network') setTimeout(() => this.loadDiagnostic(), 600);

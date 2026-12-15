@@ -214,6 +214,21 @@ api PUT /api/access-lists/$ALID '{"name":"Test","items":[],"clients":[{"directiv
 check "refus d'IP → site par défaut (page Félicitations)" '[[ $(curl -s $R http://open.test.lan/) == *"Félicitations"* ]]'
 api PUT /api/settings/general '{"defaultSite":"redirect","defaultRedirect":"https://example.org/"}' > /dev/null
 check "refus d'IP → redirection du site par défaut" '[[ $(curl -s -o /dev/null -w "%{redirect_url}" $R http://open.test.lan/x) == https://example.org/ ]]'
+echo "== Site par défaut : page personnalisée"
+cat > /tmp/e2e/page.html <<'HTML'
+<!doctype html><html><body><h1>Maison d'Éric</h1><p>prix $5 et \ antislash</p><script>const a = `${x}`;</script>
+<!-- '; } server { listen 9999; return 200 'pirate -->
+</body></html>
+HTML
+CP=$(node -e "console.log(JSON.stringify({defaultSite:'custom',defaultHtmlStatus:404,defaultHtml:require('fs').readFileSync('/tmp/e2e/page.html','utf8')}))")
+check "page personnalisée vide refusée" '[[ $(api PUT /api/settings/general "{\"defaultSite\":\"custom\",\"defaultHtml\":\"\",\"defaultHtmlStatus\":200}") == *"Collez le code HTML"* ]]'
+check "code de réponse non prévu refusé" '[[ $(api PUT /api/settings/general "{\"defaultSite\":\"custom\",\"defaultHtml\":\"x\",\"defaultHtmlStatus\":302}") == *"Code de réponse invalide"* ]]'
+api PUT /api/settings/general "$CP" > /dev/null
+check "page personnalisée servie à l identique avec le code choisi ($, apostrophes, antislash, accents)" '[[ $(curl -s -o /tmp/e2e/got.html -w "%{http_code}" --resolve inconnu.test.lan:80:127.0.0.1 http://inconnu.test.lan/) == 404 ]] && cmp -s /tmp/e2e/page.html /tmp/e2e/got.html'
+check "contenu piégé : aucune directive injectée dans nginx (port 9999 fermé)" '! curl -s -o /dev/null --max-time 2 http://127.0.0.1:9999/ && ! ss -ltn | grep -q ":9999 "'
+check "refus d IP d une liste d accès → page personnalisée" '[[ $(curl -s -o /tmp/e2e/got2.html -w "%{http_code}" $R http://open.test.lan/) == 404 ]] && cmp -s /tmp/e2e/page.html /tmp/e2e/got2.html'
+api PUT /api/settings/general '{"defaultSite":"custom","defaultHtmlStatus":444}' > /dev/null
+check "page personnalisée en 444 : connexion fermée sans réponse" '[[ $(curl -s -o /dev/null -w "%{http_code}" --resolve inconnu.test.lan:80:127.0.0.1 http://inconnu.test.lan/) == 000 ]]'
 api PUT /api/settings/general '{"defaultSite":"congratulations"}' > /dev/null
 api PUT /api/access-lists/$ALID '{"name":"Test","satisfyAny":true,"passAuth":true,"items":[{"username":"marie","password":"MotDePasse-123"}],"clients":[{"directive":"deny","address":"127.0.0.1"}]}' > /dev/null
 check "liste utilisée non supprimable" '[[ $(api DELETE /api/access-lists/$ALID) == *utilisée* ]]'

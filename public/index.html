@@ -1349,7 +1349,7 @@
                     <h2 class="mb-4">Site par défaut</h2>
                     <p class="text-secondary">Que voir lorsqu'un nom de domaine inconnu atteint le serveur.</p>
                     <div class="form-selectgroup form-selectgroup-boxes d-flex flex-column">
-                      <template x-for="opt in [['congratulations', 'Page de félicitations', 'Une page indiquant que le serveur fonctionne'], ['404', 'Page 404', 'Répond avec une erreur 404'], ['444', 'Pas de réponse (444)', 'Ferme la connexion sans répondre'], ['redirect', 'Redirection', 'Redirige vers une autre adresse']]" :key="opt[0]">
+                      <template x-for="opt in [['congratulations', 'Page de félicitations', 'Une page indiquant que le serveur fonctionne'], ['404', 'Page 404', 'Répond avec une erreur 404'], ['444', 'Pas de réponse (444)', 'Ferme la connexion sans répondre'], ['redirect', 'Redirection', 'Redirige vers une autre adresse'], ['custom', 'Page personnalisée', 'Votre propre code HTML, avec le code de réponse de votre choix']]" :key="opt[0]">
                         <label class="form-selectgroup-item flex-fill">
                           <input type="radio" name="default-site" class="form-selectgroup-input" :value="opt[0]" x-model="settings.defaultSite">
                           <div class="form-selectgroup-label d-flex align-items-center p-3">
@@ -1360,6 +1360,27 @@
                       </template>
                     </div>
                     <div class="mt-3" x-show="settings.defaultSite === 'redirect'"><label class="form-label">URL de redirection</label><input type="url" class="form-control" x-model="settings.defaultRedirect" placeholder="https://exemple.fr"></div>
+                    <template x-if="settings.defaultSite === 'custom'">
+                      <div class="mt-3">
+                        <div class="mb-3">
+                          <label class="form-label">Code de réponse</label>
+                          <select class="form-select" x-model.number="settings.defaultHtmlStatus">
+                            <template x-for="c in customStatuses" :key="c[0]"><option :value="c[0]" :selected="c[0] === settings.defaultHtmlStatus" x-text="c[1]"></option></template>
+                          </select>
+                          <small class="form-hint" x-show="settings.defaultHtmlStatus === 444">444 : nginx ferme la connexion sans rien envoyer, la page n'est pas affichée.</small>
+                        </div>
+                        <div :class="settings.defaultHtmlStatus === 444 &amp;&amp; 'opacity-50'">
+                          <div class="d-flex align-items-end mb-2">
+                            <label class="form-label mb-0 me-auto">Code HTML</label>
+                            <span class="small text-secondary me-2" x-text="fmtSize(new Blob([settings.defaultHtml || '']).size) + ' / 100 Ko'"></span>
+                            <button type="button" class="btn btn-sm" @click="defaultPreview = !defaultPreview"><i class="ti me-1" :class="defaultPreview ? 'ti-code' : 'ti-eye'"></i><span x-text="defaultPreview ? 'Code' : 'Aperçu'"></span></button>
+                          </div>
+                          <template x-if="!defaultPreview"><textarea class="form-control font-monospace html-editor" rows="14" x-model="settings.defaultHtml" spellcheck="false" placeholder="<!doctype html>&#10;<html lang=&quot;fr&quot;>&#10;<head><meta charset=&quot;utf-8&quot;><title>Introuvable</title></head>&#10;<body><h1>Rien ici</h1></body>&#10;</html>"></textarea></template>
+                          <template x-if="defaultPreview"><iframe class="html-preview" sandbox="" :srcdoc="settings.defaultHtml || '<p style=&quot;font-family:sans-serif;color:#888&quot;>Page vide</p>'" title="Aperçu de la page"></iframe></template>
+                          <small class="form-hint">Un seul fichier : CSS et JavaScript dans la page, images en lien https:// ou data:. L'aperçu n'exécute pas le JavaScript. Servie aussi aux refus des listes d'accès réglées sur « site par défaut ».</small>
+                        </div>
+                      </div>
+                    </template>
                   </div>
                   <div class="card-footer bg-transparent mt-auto"><div class="btn-list justify-content-end"><button class="btn btn-accent" @click="saveGeneral()">Enregistrer</button></div></div>
                 </div>

@@ -24,7 +24,7 @@ import { helperEnabled, helperCall } from './privileged.js';
 import QRCode from 'qrcode';
 import { registerEdge, globalChallenge, challengeCfg, linkState, linksCompatible, newLinkToken, scheduleLinkExpiry, challengeStats, edgeKey, DIFFICULTY } from './edge.js';
 import { knownCountries, countryOf as geoCountryOf, baseCountryOf, overrideOf, geoRefuses } from './geoip.js';
-import { hasOwnRootLocation, hostCacheDir } from './nginx.js';
+import { hasOwnRootLocation, hostCacheDir, CUSTOM_STATUS } from './nginx.js';
 import * as crowdsec from './crowdsec.js';
 import net from 'node:net';
 import os from 'node:os';
@@ -1538,9 +1538,20 @@ export function buildAdmin() {
       const s = store.settings;
       if (b.letsencryptEmail !== undefined) s.letsencryptEmail = b.letsencryptEmail ? v.email(b.letsencryptEmail) : '';
       if (b.defaultSite !== undefined) {
-        if (!['congratulations', '404', '444', 'redirect'].includes(b.defaultSite)) throw new v.ValidationError('Site par défaut invalide');
+        if (!['congratulations', '404', '444', 'redirect', 'custom'].includes(b.defaultSite)) throw new v.ValidationError('Site par défaut invalide');
         s.defaultSite = b.defaultSite;
       }
+      if (b.defaultHtml !== undefined) {
+        const html = String(b.defaultHtml || '').replace(/\0/g, '');
+        if (Buffer.byteLength(html) > 100 * 1024) throw new v.ValidationError('Page personnalisée trop grande (100 Ko au plus)');
+        s.defaultHtml = html;
+      }
+      if (b.defaultHtmlStatus !== undefined) {
+        const code = Number(b.defaultHtmlStatus);
+        if (!CUSTOM_STATUS.includes(code)) throw new v.ValidationError('Code de réponse invalide');
+        s.defaultHtmlStatus = code;
+      }
+      if (s.defaultSite === 'custom' && !s.defaultHtml.trim() && s.defaultHtmlStatus !== 444) throw new v.ValidationError('Collez le code HTML de votre page');
       if (b.defaultRedirect !== undefined) {
         const r = String(b.defaultRedirect || '').trim();
         if (r && !/^https?:\/\/[A-Za-z0-9.\-:\[\]]+(\/[A-Za-z0-9._~\-\/%@+=:,?&#]*)?$/.test(r)) throw new v.ValidationError('URL de redirection invalide');
