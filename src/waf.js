@@ -1,0 +1,127 @@
+// Alertes du pare-feu applicatif : lecture continue du journal d'audit JSON de ModSecurity
+// (une ligne par requête signalée), pour la page « Pare-feu applicatif » et l'aide aux exclusions.
+import fs from 'node:fs';
+import { config } from './config.js';
+import { store } from './store.js';
+import { countryOf } from './geoip.js';
+
+// Règles de synthèse de la CRS (score d'anomalie, corrélation) : pas affichées comme « cause »
+const SUMMARY = /^(949|959|980)\d{3}$/;
+const MAX = 500;
+let events = [];
+let offset = 0;
+let inode = null;
+let timer = null;
+
+function hostIdFor(domain) {
+  const d = String(domain || '').toLowerCase().replace(/:\d+$/, '');
+  const h = store.data.proxyHosts.find((x) => x.domains.some((y) => y === d || (y.startsWith('*.') && d.endsWith(y.slice(1)))));
+  return h ? h.id : null;
+}
+
+export function parseAudit(line) {
+  let o;
+  try {
+    o = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  const tx = o?.transaction;
+  if (!tx) return null;
+  const headers = tx.request?.headers || {};
+  const host = headers.Host || headers.host || '';
+  const rules = (tx.messages || [])
+    .map((m) => ({ id: String(m.details?.ruleId || ''), msg: m.message || '', data: String(m.details?.data || '').slice(0, 200), severity: m.details?.severity ?? null }))
+    .filter((r) => r.id && !SUMMARY.test(r.id));
+  const score = /Total Score: (\d+)|Inbound Anomaly Score Exceeded \(Total Score: (\d+)/.exec(JSON.stringify(tx.messages || []));
+  const t = Date.parse(tx.time_stamp) || Date.now();
+  const status = Number(tx.response?.http_code) || 0;
+  return {
+    id: tx.unique_id || `${t}-${Math.random().toString(36).slice(2, 8)}`,
+    t: new Date(t).toISOString(),
+    ip: tx.client_ip,
+    country: countryOf(tx.client_ip),
+    host,
+    hostId: hostIdFor(host),
+    method: tx.request?.method || '',
+    uri: String(tx.request?.uri || '').slice(0, 300),
+    status,
+    blocked: status === 403,
+    score: score ? Number(score[1] || score[2]) : null,
+    rules,
+  };
+}
+
+function poll() {
+  let st;
+  try {
+    st = fs.statSync(config.wafAuditLog);
+  } catch {
+    return;
+  }
+  // Rotation ou remise à zéro du journal
+  if (st.ino !== inode || st.size < offset) {
+    inode = st.ino;
+    offset = 0;
+  }
+  if (st.size === offset) return;
+  const len = Math.min(st.size - offset, 8 * 1024 * 1024);
+  const buf = Buffer.alloc(len);
+  const fd = fs.openSync(config.wafAuditLog, 'r');
+  fs.readSync(fd, buf, 0, len, offset);
+  fs.closeSync(fd);
+  const text = buf.toString('utf8');
+  const end = text.lastIndexOf('\n');
+  if (end < 0) return;
+  offset += Buffer.byteLength(text.slice(0, end + 1));
+  for (const line of text.slice(0, end).split('\n')) {
+    const e = line.trim() && parseAudit(line);
+    if (e && e.rules.length) events.unshift(e);
+  }
+  if (events.length > MAX) events.length = MAX;
+}
+
+export function start() {
+  // Au démarrage, on reprend les dernières alertes du journal existant
+  try {
+    const st = fs.statSync(config.wafAuditLog);
+    inode = st.ino;
+    offset = Math.max(0, st.size - 2 * 1024 * 1024);
+    if (offset > 0) {
+      const fd = fs.openSync(config.wafAuditLog, 'r');
+      const b = Buffer.alloc(1);
+      // Aligner sur le début d'une ligne
+      while (offset < st.size && fs.readSync(fd, b, 0, 1, offset - 1) && b[0] !== 10) offset++;
+      fs.closeSync(fd);
+    }
+  } catch { /* pas encore de journal */ }
+  poll();
+  timer = setInterval(poll, 3000);
+  timer.unref?.();
+}
+
+export function list({ hostId = null, limit = 200 } = {}) {
+  poll();
+  const out = hostId ? events.filter((e) => e.hostId === hostId) : events;
+  return out.slice(0, limit);
+}
+
+// Règles les plus déclenchées (aide à repérer les faux positifs)
+export function topRules(hostId = null) {
+  const m = new Map();
+  for (const e of hostId ? events.filter((x) => x.hostId === hostId) : events) {
+    for (const r of e.rules) {
+      const k = `${e.hostId}|${r.id}`;
+      const x = m.get(k) || { hostId: e.hostId, host: e.host, id: r.id, msg: r.msg, count: 0, last: e.t };
+      x.count++;
+      m.set(k, x);
+    }
+  }
+  return [...m.values()].sort((a, b) => b.count - a.count).slice(0, 30);
+}
+
+export const resetForTests = () => {
+  events = [];
+  offset = 0;
+  inode = null;
+};

@@ -1,0 +1,180 @@
+#!/usr/bin/env node
+// RPM — gestionnaire de proxy inverse nginx avec SSO OpenID Connect
+import * as crowdsec from './crowdsec.js';
+import * as blocklists from './blocklists.js';
+import * as geoupdate from './geoupdate.js';
+import { scheduleLinkExpiry } from './edge.js';
+import * as waf from './waf.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { config } from './config.js';
+import { store } from './store.js';
+import { hashPassword } from './util.js';
+import { applyNginx, detectNginx } from './nginx.js';
+import { refreshExpiry } from './certs.js';
+import { buildAdmin } from './admin.js';
+import { captureConsole } from './logs.js';
+
+const cmd = process.argv[2] || 'serve';
+
+function randomPassword() {
+  return crypto.randomBytes(12).toString('base64url');
+}
+
+async function ensureInitialAdmin() {
+  if (store.data.users.length) return;
+  const password = randomPassword();
+  store.data.users.push({ id: store.nextId(), email: 'admin@example.com', name: 'Administrateur', passwordHash: await hashPassword(password), disabled: false, createdAt: new Date().toISOString() });
+  store.save();
+  const file = path.join(config.dataDir, 'initial-admin.txt');
+  fs.writeFileSync(file, `E-mail : admin@example.com\nMot de passe : ${password}\n(Changez-le après la première connexion puis supprimez ce fichier.)\n`, { mode: 0o600 });
+  console.log(`[rpm-proxy] Compte initial créé : admin@example.com — mot de passe dans ${file}`);
+}
+
+const mfaRequiredNote = (u) => ((store.settings.mfaRequired || 'admins') === 'all' || ((store.settings.mfaRequired || 'admins') === 'admins' && (u.role || 'admin') === 'admin') ? ' Elle sera à reconfigurer à la prochaine connexion.' : '');
+
+async function resetAdmin() {
+  store.load();
+  const email = (process.argv[3] || 'admin@example.com').toLowerCase();
+  const password = randomPassword();
+  let u = store.data.users.find((x) => x.email === email);
+  if (!u) {
+    u = { id: store.nextId(), email, name: 'Administrateur', createdAt: new Date().toISOString() };
+    store.data.users.push(u);
+  }
+  u.passwordHash = await hashPassword(password);
+  u.disabled = false;
+  u.role = 'admin';
+  // Téléphone perdu : la double authentification est réinitialisée (à reconfigurer à la connexion)
+  delete u.totp;
+  delete u.totpPending;
+  store.settings.localLoginEnabled = true;
+  store.audit('cli', 'réinitialisation administrateur', email);
+  store.save();
+  console.log(`Connexion par mot de passe réactivée.\nE-mail : ${email}\nMot de passe : ${password}\nRedémarrez le service : systemctl restart rpm-proxy`);
+}
+
+async function serve() {
+  captureConsole();
+  store.load();
+  await ensureInitialAdmin();
+  const version = await detectNginx();
+  console.log(`[rpm-proxy] nginx ${version}, données dans ${config.dataDir}`);
+  refreshExpiry();
+  try {
+    await applyNginx();
+    console.log('[rpm-proxy] configuration nginx appliquée');
+  } catch (e) {
+    console.error('[rpm-proxy] ÉCHEC de l\'application de la configuration nginx :', e.message);
+  }
+
+  // CrowdSec : lecture continue des journaux et blocage des clients suspects
+  crowdsec.setApplier(() => applyNginx());
+  crowdsec.start();
+  // Listes de blocage communautaires : cache local puis mises à jour périodiques
+  blocklists.setApplier(() => applyNginx());
+  blocklists.start();
+  // Base IP → pays : mise à jour mensuelle depuis DB-IP
+  geoupdate.setApplier(() => applyNginx());
+  geoupdate.start();
+  // Liens d'accès temporaires : nginx régénéré à chaque expiration
+  scheduleLinkExpiry(() => applyNginx());
+  // Alertes du pare-feu applicatif (journal d'audit ModSecurity)
+  waf.start();
+
+  const admin = buildAdmin();
+  await admin.listen({ host: config.adminHost, port: config.adminPort });
+  console.log(`[rpm-proxy] administration sur http://${config.adminHost}:${config.adminPort}`);
+
+  // Rafraîchit les dates d'expiration (certbot.timer gère le renouvellement)
+  setInterval(() => refreshExpiry(), 6 * 3600e3).unref();
+  // Purge des sessions d'administration expirées
+  setInterval(() => {
+    const n = store.data.sessions.length;
+    store.data.sessions = store.data.sessions.filter((s) => s.expiresAt > Date.now());
+    if (store.data.sessions.length !== n) store.save();
+  }, 3600e3).unref();
+
+  const stop = async () => {
+    await admin.close();
+    process.exit(0);
+  };
+  process.on('SIGTERM', stop);
+  process.on('SIGINT', stop);
+}
+
+switch (cmd) {
+  case 'serve':
+    await serve();
+    break;
+  case 'reset-admin':
+    await resetAdmin();
+    break;
+  case 'reset-2fa': {
+    // Secours : réinitialiser la double authentification d'un compte (téléphone perdu)
+    store.load();
+    const email = String(process.argv[3] || '').toLowerCase();
+    const u = store.data.users.find((x) => x.email === email);
+    if (!u) {
+      console.error(`Compte introuvable : ${email || '(aucun e-mail donné)'}\nUsage : rpm-proxy reset-2fa <e-mail>`);
+      process.exit(1);
+    }
+    delete u.totp;
+    delete u.totpPending;
+    store.data.sessions = store.data.sessions.filter((x) => x.userId !== u.id);
+    store.audit('cli', 'double authentification réinitialisée', email);
+    store.save();
+    console.log(`Double authentification réinitialisée pour ${email}.${mfaRequiredNote(u)}\nRedémarrez le service : systemctl restart rpm-proxy`);
+    break;
+  }
+  case 'apply':
+    store.load();
+    await detectNginx();
+    await applyNginx();
+    console.log('Configuration nginx appliquée.');
+    break;
+  case 'geo-off': {
+    // Secours : désactiver le blocage par pays global (si l'on s'est fermé la porte du panel)
+    const { spawnSync } = await import('node:child_process');
+    // Sans root (installation normale), l'outil « rpm-proxy » arrête et relance le service lui-même
+    const active = process.getuid?.() === 0 && spawnSync('systemctl', ['is-active', '--quiet', 'rpm-proxy']).status === 0;
+    if (active) spawnSync('systemctl', ['stop', 'rpm-proxy'], { stdio: 'inherit' });
+    store.load();
+    store.settings.geoBlock = { mode: 'off', countries: [], panel: false };
+    store.save();
+    await detectNginx();
+    await applyNginx();
+    if (active) spawnSync('systemctl', ['start', 'rpm-proxy'], { stdio: 'inherit' });
+    console.log(`Blocage par pays global désactivé.${active ? ' Service redémarré.' : ''}`);
+    break;
+  }
+  case 'crowdsec-unban': {
+    // Secours : débloquer une adresse (ou toutes) sans passer par le panel
+    const ip = process.argv[3];
+    if (!ip) {
+      console.log('Usage : rpm-proxy crowdsec-unban <ip|all>');
+      process.exit(1);
+    }
+    // Le service garde ses données en mémoire : on l'arrête le temps de la modification
+    const { spawnSync } = await import('node:child_process');
+    // Sans root (installation normale), l'outil « rpm-proxy » arrête et relance le service lui-même
+    const active = process.getuid?.() === 0 && spawnSync('systemctl', ['is-active', '--quiet', 'rpm-proxy']).status === 0;
+    if (active) spawnSync('systemctl', ['stop', 'rpm-proxy'], { stdio: 'inherit' });
+    store.load();
+    const n = crowdsec.unbanIp(ip, 'ligne de commande');
+    await detectNginx();
+    await applyNginx();
+    if (active) spawnSync('systemctl', ['start', 'rpm-proxy'], { stdio: 'inherit' });
+    console.log(`${n} client(s) débloqué(s).${active ? ' Service redémarré.' : ''}`);
+    break;
+  }
+  case 'backup':
+    store.load();
+    store.backup();
+    console.log('Sauvegarde créée dans', path.join(config.dataDir, 'backups'));
+    break;
+  default:
+    console.log('Usage : rpm-proxy [serve|reset-admin [email]|apply|backup|crowdsec-unban <ip|all>|geo-off|reset-2fa <e-mail>]');
+    process.exit(1);
+}

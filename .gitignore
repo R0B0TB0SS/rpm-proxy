@@ -1,0 +1,33 @@
+# Dépendances (réinstallées par npm ci, livrées seulement dans l'archive signée)
+node_modules/
+
+# Artefacts de signature : générés par `deploy/updater.mjs sign` au moment du build
+/MANIFEST
+/SIGNATURE
+
+# Archives de livraison
+*.tar.gz
+*.tgz
+*.zip
+
+# Clés et secrets : JAMAIS dans le dépôt (seule la clé publique deploy/update-keys/*.pub est suivie)
+*.pem
+*.key
+*.p12
+*.env
+rpm-release*
+secret.key
+db.json
+dns-credentials/
+
+# Fichiers temporaires, journaux, système
+*.tmp
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Outils : dépendances de régénération de la base géographique
+tools/node_modules/
+tools/package*.json

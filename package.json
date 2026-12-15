@@ -1,0 +1,24 @@
+{
+  "name": "rpm-proxy",
+  "version": "0.7.4",
+  "description": "RPM — Robotboss Proxy Manager : gestionnaire de proxy inverse nginx façon Nginx Proxy Manager, avec connexion SSO OpenID au panel",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js serve",
+    "test": "bash tests/e2e.sh"
+  },
+  "author": "",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "@fastify/cookie": "^11.1.5",
+    "@fastify/static": "^11.0.0",
+    "fastify": "^5.12.8",
+    "openid-client": "^6.9.1",
+    "qrcode": "^1.5.4"
+  },
+  "engines": {
+    "node": ">=20.19"
+  }
+}

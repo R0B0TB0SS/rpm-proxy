@@ -1,0 +1,59 @@
+# Nouveautés de RPM
+
+## 0.7.4 — Sondes bloquées plus tôt
+- Nouvelle règle CrowdSec « Sonde sur le site par défaut » : /shell, /boaform, /GponForm, /includes/, phpMyAdmin, .env… sur une adresse qui n'est aucun de vos domaines, blocage dès la première requête
+- Sondes de routeurs et dossiers internes (/includes/, /inc/, composer.json, app/etc/local.xml…) comptés dans « Recherche de failles » sur vos sites quand ils n'existent pas
+
+## 0.7.3
+- Étiquettes des hôtes (SSO, pare-feu, débit, défi, pays, HTTP/3, liens) : icône seule, détail au survol
+
+## 0.7.2
+- Bandeau « clé déconseillée » affiché seulement s'il y a au moins un certificat concerné
+- Bouton « Vider le cache » masqué à la création d'un hôte
+
+## 0.7.1 — Textes plus courts
+- Textes d'aide du panel raccourcis (une soixantaine)
+- Listes d'accès : nombre d'hôtes actifs qui les utilisent (et désactivés), triable
+
+## 0.7.0 — Mise à jour intégrée
+- Mise à jour depuis le panel : Paramètres → Mise à jour, envoi de l'archive, nouveautés affichées avant l'installation
+- Commande `rpm-proxy update <archive>` en root, indépendante du panel et du service
+- Archives signées (Ed25519) : le panel refuse toute archive non signée ou modifiée
+- Sauvegarde automatique (code, données, configuration) avant chaque mise à jour, 3 dernières conservées
+- Retour arrière automatique si RPM ne redémarre pas correctement, et bouton « Revenir à cette version »
+- Historique des mises à jour avec leur journal
+
+## 0.6.5 — Vérifications « comme en production »
+- Types de clé : ECDSA P-384 par défaut (recommandation Let's Encrypt) ; P-256 et RSA 2048 signalés « déconseillés », réémission en un clic
+- Demandes de certificats traitées une par une (certbot refuse deux exécutions simultanées)
+- Changement de type de clé pendant une demande en cours : appliqué ensuite au lieu d'être ignoré
+- Droits sur /etc/letsencrypt corrigés : un certificat illisible ne fait plus servir l'hôte sans HTTPS
+- E-mail Let's Encrypt avec apostrophe accepté ; nom sans point et délai DNS invalide refusés clairement
+- Page « Félicitations » servie par nginx ; dossier de données de nouveau privé (750)
+
+## 0.6.4
+- Renouvellement des certificats Let's Encrypt de nouveau fonctionnel (noms rpm-N acceptés par l'assistant root)
+
+## 0.6.3
+- Version de RPM exposée pour l'intégration Home Assistant
+
+## 0.6.2
+- Blocage manuel CrowdSec de durée indéfinie
+- Nouveau formulaire « Ajouter un filtre » (suggestions intégrées, navigation au clavier)
+- Tests regroupés par fonction
+
+## 0.6.1
+- Pare-feu applicatif : méthodes PUT, PATCH et DELETE des API acceptées
+- L'hôte qui sert le panel n'hérite plus de la règle globale du pare-feu
+
+## 0.6.0 — Sécurité renforcée
+- RPM ne tourne plus en root : utilisateur rpm-proxy et assistant root qui vérifie chaque configuration
+- Double authentification TOTP, obligatoire pour les administrateurs
+- Pare-feu applicatif ModSecurity + OWASP CRS (global et par hôte)
+- Limitation de débit globale et par hôte, plus stricte sur les pages de connexion
+
+## 0.5.3
+- Bouclier contre les fichiers sensibles et les outils d'attaque, historique des listes de blocage
+
+## 0.5.0
+- Défi anti-robots, liens d'accès temporaires, HTTP/3, application installable (PWA)
