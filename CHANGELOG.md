@@ -1,5 +1,8 @@
 # Nouveautés de RPM
 
+## 0.7.6
+- Hôtes proxy : un clic sur le nom de la liste d'accès ouvre sa fenêtre d'édition
+
 ## 0.7.5 — Mises à jour depuis GitHub
 - Paramètres → Mise à jour : RPM vérifie toutes les 6 h la dernière release publiée sur GitHub (R0B0TB0SS/rpm-proxy) et la signale (pastille sur « Paramètres »)
 - « Télécharger » récupère l'archive de la release : signature vérifiée comme pour un dépôt manuel, nouveautés affichées, puis « Installer »

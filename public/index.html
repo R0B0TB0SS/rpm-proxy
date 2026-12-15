@@ -633,7 +633,7 @@
                       </td>
                       <td x-text="`${h.forwardScheme}://${h.forwardHost}:${h.forwardPort}`"></td>
                       <td><span :class="certClass(h.certificateId)" x-text="certLabel(h.certificateId)"></span></td>
-                      <td><template x-if="accessListName(h.accessListId)"><span class="badge bg-cyan-lt"><i class="ti ti-lock me-1"></i><span x-text="accessListName(h.accessListId)"></span></span></template><template x-if="!accessListName(h.accessListId)"><span class="text-secondary">Public</span></template></td>
+                      <td><template x-if="accessListName(h.accessListId) &amp;&amp; canWrite()"><button type="button" class="badge bg-cyan-lt badge-link" title="Modifier la liste d'accès" @click="openAccessList(h.accessListId)"><i class="ti ti-lock me-1"></i><span x-text="accessListName(h.accessListId)"></span></button></template><template x-if="accessListName(h.accessListId) &amp;&amp; !canWrite()"><span class="badge bg-cyan-lt"><i class="ti ti-lock me-1"></i><span x-text="accessListName(h.accessListId)"></span></span></template><template x-if="!accessListName(h.accessListId)"><span class="text-secondary">Public</span></template></td>
                       <td><span class="status" :class="h.enabled ? 'status-lime' : 'status-red'"><span class="status-dot status-dot-animated"></span><span x-text="h.enabled ? 'En ligne' : 'Hors ligne'"></span></span></td>
                       <td class="text-end">
                         <span class="dropdown">

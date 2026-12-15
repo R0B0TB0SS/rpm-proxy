@@ -1,5 +1,5 @@
 // Interface RPM — mise en page calquée sur Nginx Proxy Manager 2.17 (Tabler), pilotée par Alpine.js
-const VERSION = '0.7.5';
+const VERSION = '0.7.6';
 
 const blank = {
   proxy: () => ({ domains: [], forwardScheme: 'http', forwardHost: '', forwardPort: 80, certificateId: '', accessListId: '', sslForced: false, http2: false, hsts: false, hstsSubdomains: false, websockets: false, blockExploits: false, cachingEnabled: false, advancedConfig: '', locations: [], enabled: true, geo: { mode: 'off', countries: [] }, forwardAuth: { enabled: false, provider: 'authentik', url: '', excludePaths: [] } }),
@@ -478,6 +478,11 @@ window.rpmApp = () => ({
     let h = 0;
     for (const c of String(name || '')) h = (h * 31 + c.charCodeAt(0)) >>> 0;
     return `bg-${colors[h % colors.length]}-lt`;
+  },
+  // Clic sur la liste d'accès d'un hôte : ouvre directement sa fenêtre d'édition
+  openAccessList(id) {
+    const a = this.accessLists.find((x) => x.id === id);
+    if (a) this.open('access', a);
   },
   accessListName(id) {
     return this.accessLists.find((a) => a.id === id)?.name || null;
