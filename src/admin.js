@@ -30,6 +30,7 @@ import net from 'node:net';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import * as updater from '../deploy/updater.mjs';
+import * as ghupdate from './ghupdate.js';
 
 const ADMIN_COOKIE = 'rpm_admin';
 const STATE_COOKIE = 'rpm_oidc_state';
@@ -1192,6 +1193,45 @@ export function buildAdmin() {
       throw httpError(404, 'Journal introuvable');
     }
   });
+  // Mises à jour publiées sur GitHub : l'archive téléchargée suit le même circuit que l'envoi manuel
+  // (signature vérifiée par l'assistant root, puis confirmation de l'administrateur avant installation).
+  ghupdate.start(RPM_VERSION);
+  app.get('/api/update/github', async () => ghupdate.status());
+  app.post('/api/update/github/check', async () => ghupdate.check());
+  app.put('/api/update/github', async (req) => {
+    const b = req.body || {};
+    const cur = store.settings.githubUpdate || {};
+    const next = { ...cur };
+    if (b.enabled !== undefined) next.enabled = v.bool(b.enabled);
+    if (b.repo !== undefined) {
+      const repo = String(b.repo).trim().replace(/^https:\/\/github\.com\//i, '').replace(/\.git$|\/+$/g, '');
+      if (!ghupdate.REPO_RE.test(repo)) throw new v.ValidationError('Dépôt GitHub invalide : propriétaire/dépôt');
+      next.repo = repo;
+    }
+    if (b.token) {
+      const t = String(b.token).trim();
+      if (!/^(github_pat_|ghp_|gho_|ghs_)[A-Za-z0-9_]{20,255}$/.test(t)) throw new v.ValidationError('Jeton GitHub invalide (github_pat_… ou ghp_…)');
+      next.token = t;
+    }
+    if (v.bool(b.clearToken)) next.token = '';
+    const changed = next.repo !== cur.repo || next.token !== cur.token;
+    store.settings.githubUpdate = next;
+    store.save();
+    audit(req, 'source des mises à jour modifiée', `${next.repo}${next.token ? ' (avec jeton)' : ''}${next.enabled ? '' : ' (vérification désactivée)'}`);
+    if (changed) ghupdate.reset();
+    return next.enabled ? ghupdate.check() : ghupdate.status();
+  });
+  app.post('/api/update/github/install', async (req) => {
+    let dl;
+    try {
+      dl = await ghupdate.download();
+    } catch (e) {
+      throw new v.ValidationError(e.message);
+    }
+    const r = await updCall({ action: 'update-stage', archive: dl.buf.toString('base64') });
+    audit(req, 'mise à jour téléchargée depuis GitHub', `${r.info.version} (signée ${r.info.keyName})`);
+    return r.info;
+  });
 
   app.post('/api/proxy-hosts/:id/cache/purge', async (req) => {
     const h = store.data.proxyHosts.find((x) => x.id === Number(req.params.id));
@@ -1423,6 +1463,7 @@ export function buildAdmin() {
     const s = structuredClone(store.settings);
     s.oidc.hasClientSecret = !!s.oidc.clientSecret;
     delete s.oidc.clientSecret;
+    if (s.githubUpdate) delete s.githubUpdate.token;
     s.callbackUrls = allowedOrigins().map(callbackUrl);
     // Hôtes exclus de la règle de pays globale (onglet « Sécurité » de l'hôte)
     s.wafExcluded = store.data.proxyHosts.filter((h) => h.waf?.mode === 'off').map((h) => h.domains[0]);

@@ -131,7 +131,7 @@
   <header class="navbar navbar-expand-md d-print-none">
     <div class="container-xl">
       <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar-menu" aria-controls="navbar-menu" aria-expanded="false" aria-label="Menu">
-        <span class="navbar-toggler-icon"></span>
+        <span class="navbar-toggler-icon"></span><span class="badge badge-dot bg-orange upd-dot upd-dot-menu" x-show="gh?.available" title="Nouvelle version de RPM disponible"></span>
       </button>
       <div class="navbar-brand pe-0 pe-md-3">
         <a href="#/" class="brand"><span class="brand-icon">R</span><div><div class="brand-title">RPM</div><div class="brand-sub d-none d-sm-block">Robotboss Proxy Manager</div></div></a>
@@ -188,7 +188,7 @@
             <li class="nav-item" x-show="isAdmin()" :class="route === 'users' && 'active'"><a class="nav-link" href="#/users"><span class="nav-link-icon d-md-none d-lg-inline-block"><i class="ti ti-user fs-2"></i></span><span class="nav-link-title">Utilisateurs</span></a></li>
             <li class="nav-item" :class="route === 'audit-log' && 'active'"><a class="nav-link" href="#/audit-log"><span class="nav-link-icon d-md-none d-lg-inline-block"><i class="ti ti-book fs-2"></i></span><span class="nav-link-title">Journaux d'audit</span></a></li>
             <li class="nav-item" :class="route === 'logs' && 'active'"><a class="nav-link" href="#/logs"><span class="nav-link-icon d-md-none d-lg-inline-block"><i class="ti ti-file-text fs-2"></i></span><span class="nav-link-title">Journaux</span></a></li>
-            <li class="nav-item" x-show="isAdmin()" :class="route === 'settings' && 'active'"><a class="nav-link" href="#/settings"><span class="nav-link-icon d-md-none d-lg-inline-block"><i class="ti ti-settings fs-2"></i></span><span class="nav-link-title">Paramètres</span></a></li>
+            <li class="nav-item" x-show="isAdmin()" :class="route === 'settings' && 'active'"><a class="nav-link" href="#/settings"><span class="nav-link-icon d-md-none d-lg-inline-block"><i class="ti ti-settings fs-2"></i></span><span class="nav-link-title">Paramètres</span><span class="badge badge-dot bg-orange ms-1 upd-dot" x-show="gh?.available" title="Nouvelle version de RPM disponible"></span></a></li>
           </ul>
         </div>
       </div>
@@ -1336,7 +1336,7 @@
                     <a href="#" class="list-group-item list-group-item-action d-flex align-items-center" :class="settingsTab === 'geodata' && 'active'" @click.prevent="openGeoData()">Localisation des IP</a>
                     <a href="#" class="list-group-item list-group-item-action d-flex align-items-center" :class="settingsTab === 'network' && 'active'" @click.prevent="settingsTab = 'network'; loadDiagnostic()">Réseau et diagnostic</a>
                     <a href="#" class="list-group-item list-group-item-action d-flex align-items-center" :class="settingsTab === 'general' && 'active'" @click.prevent="settingsTab = 'general'">Général</a>
-                    <a href="#" class="list-group-item list-group-item-action d-flex align-items-center" :class="settingsTab === 'update' && 'active'" @click.prevent="openUpdateTab()">Mise à jour<span class="badge bg-blue-lt ms-auto" x-show="upd?.state === 'running'">en cours</span></a>
+                    <a href="#" class="list-group-item list-group-item-action d-flex align-items-center" :class="settingsTab === 'update' && 'active'" @click.prevent="openUpdateTab()">Mise à jour<span class="badge bg-blue-lt ms-auto" x-show="upd?.state === 'running'">en cours</span><span class="badge bg-orange-lt ms-auto" x-show="gh?.available &amp;&amp; upd?.state !== 'running'" x-text="gh?.latest?.version"></span></a>
                   </div>
                 </div>
               </div>
@@ -1708,12 +1708,54 @@
                       </div>
                     </template>
 
+                    <!-- Mises à jour publiées sur GitHub -->
+                    <div class="gh-upd mb-4" x-show="upd?.state !== 'running'">
+                      <template x-if="gh?.available &amp;&amp; !updStaged">
+                        <div class="gh-new mb-3">
+                          <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                            <i class="ti ti-sparkles text-orange fs-2"></i>
+                            <span class="fs-3 fw-bold" x-text="`RPM ${gh.latest.version} est disponible`"></span>
+                            <span class="small text-secondary" x-text="gh.latest.publishedAt ? 'publiée le ' + fmtDate(gh.latest.publishedAt) : ''"></span>
+                          </div>
+                          <ul class="small text-secondary mb-2 ps-3" x-show="gh.latest.notes.length"><template x-for="(l, i) in gh.latest.notes" :key="i"><li x-text="l"></li></template></ul>
+                          <div class="btn-list">
+                            <button type="button" class="btn btn-accent" @click="ghInstall()" :disabled="updBusy"><i class="ti me-1" :class="ghBusy === 'download' ? 'ti-loader-2 upd-spin' : 'ti-cloud-download'"></i><span x-text="ghBusy === 'download' ? 'Téléchargement et vérification…' : 'Télécharger ' + gh.latest.version"></span></button>
+                            <a class="btn" :href="gh.latest.url" target="_blank" rel="noreferrer" x-show="gh.latest.url"><i class="ti ti-brand-github me-1"></i>Voir sur GitHub</a>
+                          </div>
+                          <div class="small text-secondary mt-2" x-text="ghSize(gh.latest.asset?.size) + ' · signature vérifiée avant l\'installation'"></div>
+                        </div>
+                      </template>
+                      <div class="d-flex flex-wrap align-items-center gap-2">
+                        <i class="ti ti-brand-github fs-2 text-secondary"></i>
+                        <div class="me-auto small">
+                          <div><span class="font-monospace" x-text="gh?.repo"></span><span class="badge bg-secondary-lt ms-2" x-show="gh?.hasToken"><i class="ti ti-key me-1"></i>jeton</span></div>
+                          <div class="text-secondary">
+                            <template x-if="gh?.error"><span class="text-orange" x-text="gh.error"></span></template>
+                            <template x-if="!gh?.error &amp;&amp; gh?.checkedAt"><span x-text="(gh.available ? 'Nouvelle version publiée' : `À jour · dernière publiée ${gh.latest?.version || '?'}`) + ' · vérifié ' + fmtAgo(gh.checkedAt)"></span></template>
+                            <template x-if="!gh?.error &amp;&amp; !gh?.checkedAt"><span x-text="gh?.enabled === false ? 'Vérification automatique désactivée' : 'Pas encore vérifié'"></span></template>
+                          </div>
+                        </div>
+                        <button type="button" class="btn btn-sm" @click="ghCheck()" :disabled="!!ghBusy"><i class="ti me-1" :class="ghBusy === 'check' ? 'ti-loader-2 upd-spin' : 'ti-refresh'"></i>Vérifier</button>
+                        <button type="button" class="btn btn-sm btn-icon" title="Source des mises à jour" @click="ghEdit = !ghEdit; if (ghEdit) ghForm = { repo: gh?.repo || '', token: '', enabled: gh?.enabled !== false }"><i class="ti ti-settings"></i></button>
+                      </div>
+                      <template x-if="ghEdit">
+                        <form class="border rounded p-3 mt-3" @submit.prevent="ghSave()">
+                          <div class="row g-2">
+                            <div class="col-md-5"><label class="form-label">Dépôt GitHub</label><input type="text" class="form-control font-monospace" x-model="ghForm.repo" placeholder="propriétaire/dépôt" autocomplete="off" spellcheck="false"></div>
+                            <div class="col-md-7"><label class="form-label">Jeton <span class="text-secondary fw-normal">(seulement si le dépôt est privé)</span></label><input type="password" class="form-control font-monospace" x-model="ghForm.token" :placeholder="gh?.hasToken ? '•••••• enregistré (laisser vide pour garder)' : 'github_pat_…'" autocomplete="new-password" spellcheck="false"><small class="form-hint">Inutile pour un dépôt public. Sinon : jeton « fine-grained », <em>Contents</em> en lecture seule. <a href="#" x-show="gh?.hasToken" @click.prevent="ghClearToken()">Effacer le jeton</a></small></div>
+                          </div>
+                          <label class="form-check form-switch mt-3 mb-3"><input class="form-check-input" type="checkbox" x-model="ghForm.enabled"><span class="form-check-label">Vérifier automatiquement (toutes les 6 h)</span></label>
+                          <div class="btn-list"><button type="submit" class="btn btn-accent" :disabled="!!ghBusy">Enregistrer</button><button type="button" class="btn" @click="ghEdit = false">Annuler</button></div>
+                        </form>
+                      </template>
+                    </div>
+
                     <!-- Envoi -->
                     <label class="upd-drop mb-4" :class="updDrag &amp;&amp; 'is-drag'" x-show="!updStaged &amp;&amp; upd?.state !== 'running'" @dragover.prevent="updDrag = true" @dragleave.prevent="updDrag = false" @drop.prevent="updDrag = false; updUpload($event.dataTransfer.files[0])">
                       <input type="file" accept=".tar.gz,.tgz,application/gzip" class="d-none" @change="updUpload($event.target.files[0]); $event.target.value = ''">
                       <i class="ti fs-1 mb-1" :class="updBusy ? 'ti-loader-2 upd-spin' : 'ti-file-upload'"></i>
                       <span class="fw-medium" x-text="updBusy ? 'Vérification de l\'archive…' : 'Déposez l\'archive ici ou cliquez pour la choisir'"></span>
-                      <span class="small text-secondary">rpm-proxy-X.Y.Z.tar.gz — seules les archives signées sont acceptées</span>
+                      <span class="small text-secondary">Ou à la main : rpm-proxy-X.Y.Z.tar.gz — seules les archives signées sont acceptées</span>
                     </label>
 
                     <h3 class="mb-2">Sauvegardes</h3>

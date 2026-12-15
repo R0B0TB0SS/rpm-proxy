@@ -113,6 +113,56 @@ for i in $(seq 1 40); do [[ $(api $A/api/update) == *"\"state\":\"done\""*"retou
 check "panel : « revenir à la version précédente »" '[[ $(node -p "require(\"$U/opt/rpm-proxy/package.json\").version") == 0.7.1 ]]'
 check "journal d audit : envoi, lancement et retour" '[[ $(api "$A/api/audit") == *"mise à jour envoyée"*  ]] || grep -q "mise à jour lancée" $U/rpmdata/db.json'
 
+echo "== Depuis GitHub (releases)"
+# GitHub simulé : dépôt privé (jeton exigé), dernière release, archive servie par redirection vers un
+# autre hôte (comme objects.githubusercontent.com) qui note l'en-tête Authorization reçu
+cat > $U/mock-github.mjs <<'EOF'
+import http from 'node:http'; import fs from 'node:fs';
+const U = '/tmp/ut', mode = () => { try { return fs.readFileSync(`${U}/gh-mode`, 'utf8').trim(); } catch { return 'ok'; } };
+http.createServer((q, r) => {
+  if (q.headers.authorization !== 'Bearer github_pat_TEST0000000000000000000000') { r.statusCode = 404; return r.end('{"message":"Not Found"}'); }
+  const m = mode(), v = m === 'old' ? '0.7.0' : '0.7.6';
+  if (q.url === '/repos/robotboss/rpm-proxy/releases/latest') {
+    r.setHeader('content-type', 'application/json');
+    return r.end(JSON.stringify({ tag_name: `v${v}`, name: `RPM ${v}`, published_at: '2026-12-15T21:00:00Z', html_url: `https://github.com/robotboss/rpm-proxy/releases/tag/v${v}`,
+      body: `## ${v} — Test\n- Nouveauté **GitHub** ${v}\n- Deuxième ligne\n\nTexte libre ignoré`, assets: m === 'noasset' ? [] : [{ id: 42, name: `rpm-proxy-${v}.tar.gz`, size: fs.statSync(`${U}/gh-${m}.tar.gz`).size }] }));
+  }
+  if (q.url === '/repos/robotboss/rpm-proxy/releases/assets/42' && q.headers.accept === 'application/octet-stream') { r.statusCode = 302; r.setHeader('location', `http://localhost:8096/dl/${m}`); return r.end(); }
+  r.statusCode = 404; r.end('{}');
+}).listen(8095, '127.0.0.1');
+http.createServer((q, r) => { fs.writeFileSync(`${U}/gh-dl-auth`, q.headers.authorization || 'aucun'); r.end(fs.readFileSync(`${U}/gh-${q.url.split('/').pop()}.tar.gz`)); }).listen(8096, '127.0.0.1');
+EOF
+node $U/mock-github.mjs & GP=$!
+trap 'kill $HP $GP 2>/dev/null; pkill -f "node src/index.js serve" 2>/dev/null' EXIT
+mkrel 0.7.6 $U/build/rpm-proxy; $UPD sign $U/build/rpm-proxy $U/keys/test.pem >/dev/null; pack $U/build/rpm-proxy $U/gh-ok.tar.gz
+cp $U/gh-ok.tar.gz $U/gh-old.tar.gz
+echo "// ajout pirate" >> $U/build/rpm-proxy/src/index.js; pack $U/build/rpm-proxy $U/gh-pirate.tar.gz
+pkill -f "node src/index.js serve"; sleep 0.5
+env RPM_DATA_DIR=$U/rpmdata RPM_ADMIN_PORT=8098 RPM_NGINX_PROBE_PORT=8197 RPM_DRY_RUN=1 RPM_LOG_DIR=$U/logs RPM_GITHUB_API=http://127.0.0.1:8095 node src/index.js serve >> $U/rpm.log 2>&1 &
+for i in $(seq 1 30); do curl -s -o /dev/null $A/api/auth/status && break; sleep 0.3; done
+J2() { api -H 'content-type: application/json' "$@"; }
+check "GitHub : dépôt privé sans jeton → message clair" '[[ $(api -X POST $A/api/update/github/check) == *"ajoutez un jeton"* ]]'
+check "GitHub : dépôt et jeton invalides refusés" '[[ $(J2 -X PUT -d "{\"repo\":\"pas un depot\"}" $A/api/update/github) == *"invalide"* && $(J2 -X PUT -d "{\"token\":\"motdepasse\"}" $A/api/update/github) == *"invalide"* ]]'
+GH=$(J2 -X PUT -d '{"repo":"https://github.com/robotboss/rpm-proxy.git","token":"github_pat_TEST0000000000000000000000"}' $A/api/update/github)
+check "GitHub : URL du dépôt normalisée, nouvelle version et nouveautés détectées" '[[ $GH == *"\"repo\":\"robotboss/rpm-proxy\""* && $GH == *"\"available\":true"* && $GH == *"\"version\":\"0.7.6\""* && $GH == *"Nouveauté GitHub 0.7.6"* && $GH != *"Texte libre"* ]]'
+check "GitHub : le jeton n est jamais renvoyé (état, paramètres, audit)" '[[ $GH != *TEST000* && $(api $A/api/update/github) != *TEST000* && $(api $A/api/settings) != *TEST000* && $(api "$A/api/audit") != *TEST000* && $(api $A/api/update/github) == *"\"hasToken\":true"* ]]'
+check "GitHub : interdit avec un jeton d API" '[[ $(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $TK" $A/api/update/github) == 403 && $(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $TK" -X POST $A/api/update/github/install) == 403 ]]'
+echo pirate > $U/gh-mode
+check "GitHub : archive modifiée après signature refusée" '[[ $(api -X POST $A/api/update/github/install) == *"contenu différent"* ]]'
+echo noasset > $U/gh-mode
+check "GitHub : release sans archive signalée" '[[ $(api -X POST $A/api/update/github/install) == *"ne contient pas rpm-proxy-0.7.6.tar.gz"* ]]'
+echo old > $U/gh-mode
+check "GitHub : release plus ancienne que la version installée → rien à proposer" '[[ $(api -X POST $A/api/update/github/check) == *"\"available\":false"* ]]'
+echo ok > $U/gh-mode; rm -f $U/gh-dl-auth
+INFO=$(api -X POST $A/api/update/github/install)
+ID=$(echo "$INFO" | node -pe "JSON.parse(require('fs').readFileSync(0)).id")
+check "GitHub : archive téléchargée et préparée (signature vérifiée), nouveautés du CHANGELOG" '[[ $INFO == *"\"version\":\"0.7.6\""*"\"signed\":true"* && $INFO == *"Changement de test 0.7.6"* ]]'
+check "GitHub : jeton non transmis à l hôte de téléchargement (redirection)" '[[ $(cat $U/gh-dl-auth) == aucun ]]'
+api -H 'content-type: application/json' -d "{\"id\":\"$ID\"}" $A/api/update/apply >/dev/null
+for i in $(seq 1 40); do [[ $(api $A/api/update) == *"\"to\":\"0.7.6\""*"\"state\":\"done\""* || $(api $A/api/update) == *"\"state\":\"done\""*"\"to\":\"0.7.6\""* ]] && break; sleep 0.5; done
+check "GitHub : version installée depuis le panel, audit « téléchargée depuis GitHub »" '[[ $(node -p "require(\"$U/opt/rpm-proxy/package.json\").version") == 0.7.6 ]] && grep -q "mise à jour téléchargée depuis GitHub" $U/rpmdata/db.json'
+check "GitHub : vérification automatique désactivable, jeton effaçable" '[[ $(J2 -X PUT -d "{\"enabled\":false,\"clearToken\":true}" $A/api/update/github) == *"\"enabled\":false"*"\"hasToken\":false"* ]]'
+
 echo
 echo "Résultat : $OK réussis, $KO échoués"
 [[ $KO == 0 ]]

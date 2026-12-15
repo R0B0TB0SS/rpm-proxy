@@ -674,3 +674,9 @@ body.ro .w { display: none !important; }
 .rpm-tags { display: inline-flex; flex-wrap: wrap; gap: .3rem; margin-left: .5rem; vertical-align: middle; }
 .rpm-tag { display: inline-flex; align-items: center; justify-content: center; width: 1.6rem; height: 1.35rem; padding: 0; }
 .rpm-tag .ti { font-size: .95rem; margin: 0; }
+/* Mises à jour publiées sur GitHub */
+.gh-upd { border: 1px solid var(--rpm-border); border-radius: 12px; padding: .9rem 1.1rem; }
+.gh-new { border: 1px solid color-mix(in srgb, var(--rpm-accent) 45%, transparent); background: color-mix(in srgb, var(--rpm-accent) 7%, transparent); border-radius: 10px; padding: .9rem 1rem; }
+.upd-dot { width: .5rem; height: .5rem; vertical-align: top; }
+.navbar-toggler { position: relative; }
+.upd-dot-menu { position: absolute; top: .15rem; right: .1rem; }

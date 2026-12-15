@@ -1,5 +1,10 @@
 # Nouveautés de RPM
 
+## 0.7.5 — Mises à jour depuis GitHub
+- Paramètres → Mise à jour : RPM vérifie toutes les 6 h la dernière release publiée sur GitHub (R0B0TB0SS/rpm-proxy) et la signale (pastille sur « Paramètres »)
+- « Télécharger » récupère l'archive de la release : signature vérifiée comme pour un dépôt manuel, nouveautés affichées, puis « Installer »
+- Dépôt et jeton facultatif (dépôt privé) modifiables, vérification automatique désactivable ; le jeton n'est jamais renvoyé au navigateur
+
 ## 0.7.4 — Sondes bloquées plus tôt
 - Nouvelle règle CrowdSec « Sonde sur le site par défaut » : /shell, /boaform, /GponForm, /includes/, phpMyAdmin, .env… sur une adresse qui n'est aucun de vos domaines, blocage dès la première requête
 - Sondes de routeurs et dossiers internes (/includes/, /inc/, composer.json, app/etc/local.xml…) comptés dans « Recherche de failles » sur vos sites quand ils n'existent pas
