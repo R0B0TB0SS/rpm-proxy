@@ -1,6 +1,6 @@
 {
   "name": "rpm-proxy",
-  "version": "0.7.9",
+  "version": "0.7.10",
   "description": "RPM — Robotboss Proxy Manager : gestionnaire de proxy inverse nginx façon Nginx Proxy Manager, avec connexion SSO OpenID au panel",
   "main": "src/index.js",
   "scripts": {

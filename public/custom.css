@@ -703,3 +703,9 @@ tr.row-selected > td { background: color-mix(in srgb, var(--rpm-accent) 6%, tran
 /* Certificate Transparency */
 .ct-card.has-alert { border-color: color-mix(in srgb, var(--tblr-danger) 55%, transparent); }
 .ct-alert { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .55rem 0; border-top: 1px solid var(--rpm-border); }
+.hook-row { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; padding: .8rem 0; border-top: 1px solid var(--rpm-border); }
+/* Interrupteurs : curseur puis libellé côte à côte (le libellé ne se coupe plus) */
+.form-check.form-switch { display: flex; align-items: flex-start; gap: .65rem; padding-left: 0; }
+.form-check.form-switch .form-check-input { float: none; margin: 0; flex-shrink: 0; }
+.form-check.form-switch .form-check-label { padding-top: .1rem; }
+.form-check.form-switch.m-0 { display: inline-flex; }

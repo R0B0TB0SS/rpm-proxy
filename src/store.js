@@ -12,6 +12,7 @@ export const defaultSettings = () => ({
   defaultSite: 'congratulations', // congratulations | 404 | 444 | redirect | custom
   defaultHtml: '', // page personnalisée (defaultSite = custom)
   defaultHtmlStatus: 200, // code HTTP de la page personnalisée
+  errorPage: { enabled: false, html: '', codes: [502, 503, 504] }, // page d'erreur globale des hôtes proxy
   defaultRedirect: '',
   localLoginEnabled: true,
   adminSessionHours: 12,
@@ -146,8 +147,11 @@ class Store {
   }
 
   audit(user, action, detail) {
-    this.data.audit.unshift({ ts: new Date().toISOString(), user: user || 'système', action, detail });
+    const entry = { ts: new Date().toISOString(), user: user || 'système', action, detail };
+    this.data.audit.unshift(entry);
     this.data.audit.length = Math.min(this.data.audit.length, 1000);
+    // Notifications par webhook (src/notify.js)
+    if (this.onAudit) this.onAudit(entry);
   }
 
   // Copie de sauvegarde avant modification importante

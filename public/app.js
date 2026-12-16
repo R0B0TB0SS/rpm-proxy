@@ -1,5 +1,5 @@
 // Interface RPM — mise en page calquée sur Nginx Proxy Manager 2.17 (Tabler), pilotée par Alpine.js
-const VERSION = '0.7.9';
+const VERSION = '0.7.10';
 
 const blank = {
   proxy: () => ({ domains: [], forwardScheme: 'http', forwardHost: '', forwardPort: 80, certificateId: '', accessListId: '', sslForced: false, http2: false, hsts: false, hstsSubdomains: false, websockets: false, blockExploits: false, cachingEnabled: false, advancedConfig: '', locations: [], enabled: true, geo: { mode: 'off', countries: [] }, forwardAuth: { enabled: false, provider: 'authentik', url: '', excludePaths: [] } }),
@@ -131,6 +131,8 @@ window.rpmApp = () => ({
   confirmBox: null,
   lockdownModal: null,
   ctState: null,
+  notifyState: null,
+  hookForm: null,
   ctBusy: false,
   ctEdit: false,
   ctForm: { enabled: true, domains: '', ignore: '' },
@@ -139,6 +141,8 @@ window.rpmApp = () => ({
   updBusy: false,
   gh: null, // mises à jour publiées sur GitHub
   defaultPreview: false,
+  errPreview: false,
+  globalErrorPageOn: false,
   lang: window.RPM_LANG || 'fr',
   selectedHosts: [],
   tagFilter: '',
@@ -597,6 +601,76 @@ window.rpmApp = () => ({
     } catch (e) {
       this.toast(e.message, true);
     }
+  },
+  // ------------------------------ Notifications ------------------------------
+  async openNotifyTab() {
+    this.settingsTab = 'notify';
+    this.hookForm = null;
+    try {
+      this.notifyState = await this.api('GET', '/api/notify');
+    } catch (e) {
+      this.toast(e.message, true);
+    }
+  },
+  editHook(w) {
+    this.hookForm = w
+      ? { id: w.id, name: w.name, format: w.format, url: '', maskedUrl: w.url, secret: '', hasSecret: w.hasSecret, events: [...w.events], enabled: w.enabled }
+      : { name: '', format: 'json', url: '', secret: '', hasSecret: false, events: this.notifyState.events.filter((e) => e.def).map((e) => e.key), enabled: true };
+  },
+  hookPlaceholder(f) {
+    return { json: 'http://192.168.130.20:8123/api/webhook/rpm', discord: 'https://discord.com/api/webhooks/…', ntfy: 'https://ntfy.sh/mon-sujet', gotify: 'https://gotify.exemple.be/message?token=…', slack: 'https://hooks.slack.com/services/…' }[f];
+  },
+  hookHelp(f) {
+    return {
+      json: 'POST JSON : event, title, message, severity, time. Home Assistant : automatisation déclenchée par un webhook.',
+      discord: 'Salon Discord → Paramètres → Intégrations → Webhooks → copier l\'URL.',
+      ntfy: 'Adresse du sujet ntfy (ntfy.sh ou votre serveur). Priorité selon la gravité.',
+      gotify: 'Adresse /message de votre serveur Gotify avec le jeton de l\'application (?token=…).',
+      slack: 'Webhook entrant Slack, Mattermost ou Rocket.Chat.',
+    }[f];
+  },
+  async saveHook() {
+    const f = this.hookForm;
+    const body = { name: f.name, format: f.format, events: f.events, enabled: f.enabled };
+    if (f.url) body.url = f.url;
+    if (f.secret) body.secret = f.secret;
+    this.busy = true;
+    try {
+      await this.api(f.id ? 'PUT' : 'POST', f.id ? `/api/notify/webhooks/${f.id}` : '/api/notify/webhooks', body);
+      this.hookForm = null;
+      this.notifyState = await this.api('GET', '/api/notify');
+      this.toast('Webhook enregistré');
+    } catch (e) {
+      this.toast(e.message, true);
+    }
+    this.busy = false;
+  },
+  async testHook(w) {
+    this.busy = true;
+    try {
+      const r = await this.api('POST', `/api/notify/webhooks/${w.id}/test`);
+      this.toast(r.ok ? 'Notification d\'essai envoyée' : `Échec : ${r.error}`, !r.ok);
+      this.notifyState = await this.api('GET', '/api/notify');
+    } catch (e) {
+      this.toast(e.message, true);
+    }
+    this.busy = false;
+  },
+  deleteHook(w) {
+    this.confirmBox = {
+      title: 'Supprimer ce webhook',
+      message: 'Plus aucune notification ne sera envoyée à cette adresse.',
+      detail: w.name,
+      yes: 'Supprimer',
+      action: async () => {
+        try {
+          await this.api('DELETE', `/api/notify/webhooks/${w.id}`);
+          this.notifyState = await this.api('GET', '/api/notify');
+        } catch (e) {
+          this.toast(e.message, true);
+        }
+      },
+    };
   },
   allTags() {
     return [...new Set(this.proxyHosts.flatMap((h) => h.tags || []))].sort((a, b) => a.localeCompare(b));
@@ -1549,8 +1623,9 @@ window.rpmApp = () => ({
         if (kind === 'proxy') this.api('GET', '/api/waf/global').then((g) => (this.wafGlobalInfo = g)).catch(() => {});
         data.http3 = !!data.http3;
         data.tagsText = (data.tags || []).join(', ');
+        this.api('GET', '/api/settings').then((st) => (this.globalErrorPageOn = !!st.errorPage?.enabled)).catch(() => (this.globalErrorPageOn = false));
         const ep = data.errorPage || {};
-        data.errorPage = { enabled: !!ep.enabled, html: ep.html || '', codes: ep.codes?.length ? [...ep.codes] : [502, 503, 504] };
+        data.errorPage = { enabled: !!ep.enabled, html: ep.html || '', codes: ep.codes?.length ? [...ep.codes] : [502, 503, 504], noGlobal: !!ep.noGlobal };
         data._errPreview = false;
         const hl = data.hotlink || {};
         data.hotlink = { enabled: !!hl.enabled, extensionsText: (hl.extensions || ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'svg', 'mp4', 'webm', 'mp3']).join(' '), allowedText: (hl.allowed || []).join('\n'), allowEmpty: hl.allowEmpty !== false };
@@ -2231,7 +2306,7 @@ window.rpmApp = () => ({
   async saveGeneral() {
     try {
       const s = this.settings;
-      const r = await this.api('PUT', '/api/settings/general', { letsencryptEmail: s.letsencryptEmail, defaultSite: s.defaultSite, defaultRedirect: s.defaultRedirect, defaultHtml: s.defaultHtml ?? '', defaultHtmlStatus: s.defaultHtmlStatus ?? 200, adminSessionHours: s.adminSessionHours, gravatar: s.gravatar, trustedProxies: s.trustedProxiesText ?? lines(s.trustedProxies) });
+      const r = await this.api('PUT', '/api/settings/general', { letsencryptEmail: s.letsencryptEmail, defaultSite: s.defaultSite, defaultRedirect: s.defaultRedirect, defaultHtml: s.defaultHtml ?? '', defaultHtmlStatus: s.defaultHtmlStatus ?? 200, errorPage: s.errorPage ?? { enabled: false, html: '', codes: [502, 503, 504] }, adminSessionHours: s.adminSessionHours, gravatar: s.gravatar, trustedProxies: s.trustedProxiesText ?? lines(s.trustedProxies) });
       await this.refreshAuth();
       this.settings = { ...r, currentOrigin: s.currentOrigin, trustedProxiesText: lines(r.trustedProxies) };
       if (this.settingsTab === 'network') setTimeout(() => this.loadDiagnostic(), 600);

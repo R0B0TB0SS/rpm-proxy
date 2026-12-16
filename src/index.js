@@ -5,6 +5,8 @@ import * as blocklists from './blocklists.js';
 import * as geoupdate from './geoupdate.js';
 import * as lockdown from './lockdown.js';
 import * as ct from './ct.js';
+import * as notify from './notify.js';
+import * as updater from '../deploy/updater.mjs';
 import { scheduleLinkExpiry } from './edge.js';
 import * as waf from './waf.js';
 import fs from 'node:fs';
@@ -89,6 +91,11 @@ async function serve() {
   lockdown.start();
   // Certificate Transparency : certificats émis pour vos domaines ailleurs que par RPM
   ct.start();
+  // Notifications par webhook, et résultat de la dernière mise à jour
+  notify.start(JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
+  try {
+    notify.updateResult(updater.status());
+  } catch { /* état de mise à jour illisible */ }
 
   const admin = buildAdmin();
   await admin.listen({ host: config.adminHost, port: config.adminPort });

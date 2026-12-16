@@ -42,6 +42,18 @@ http.createServer((req, res) => {
     res.writeHead(Number(st[1]), { 'content-type': 'text/plain' });
     return res.end(`erreur ${st[1]} du service`);
   }
+  // Récepteur de webhooks : /hook/<nom> enregistre chaque notification (adresse, en-têtes, corps)
+  if (req.url.startsWith('/hook/')) {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      const name = req.url.split('/')[2].split('?')[0].replace(/[^a-z0-9-]/gi, '');
+      fs.appendFileSync(`/tmp/e2e/hook-${name}.log`, JSON.stringify({ url: req.url, headers: req.headers, body }) + '\n');
+      res.writeHead(name === 'panne' ? 500 : 200, { 'content-type': 'application/json' });
+      res.end('{}');
+    });
+    return;
+  }
   // Faux Cert Spotter : /ct/v1/issuances (liste dans /tmp/e2e/ct.json, filtrée par « after »)
   if (req.url.startsWith('/ct/v1/issuances')) {
     const q = new URL(req.url, 'http://x').searchParams;

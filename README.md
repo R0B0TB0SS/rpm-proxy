@@ -15,8 +15,9 @@ Il est conçu pour un **conteneur LXC Debian 13 sous Proxmox**, sans Docker. Seu
 | **Site par défaut** | pour les domaines inconnus : page de félicitations, 404, 444 (aucune réponse), redirection, ou **page HTML personnalisée** avec le code de réponse choisi (200, 403, 404, 410, 444, 503…) |
 | **Mode urgence** | un clic (ou une automatisation via l'API) coupe tout accès extérieur aux hôtes et au panel ; réseau local, liste blanche et Let's Encrypt épargnés. Activation **automatique** pendant 1 h sur un pic de requêtes ou de bande passante (×10 la moyenne de l'heure précédente). Secours : `rpm-proxy lockdown-off` |
 | **Surveillance des certificats** | Certificate Transparency (Cert Spotter) : alerte si un certificat est émis pour vos domaines ailleurs que par RPM (reconnaissance par la clé publique) |
-| **Trafic par hôte** | page d'erreur personnalisée quand le service est en panne, anti-hotlinking, limite de bande passante par connexion et par visiteur |
+| **Trafic par hôte** | page d'erreur personnalisée quand le service est en panne (aussi en réglage global dans Paramètres), anti-hotlinking, limite de bande passante par connexion et par visiteur |
 | **Tags et actions groupées** | tags sur les hôtes proxy, filtre, sélection multiple (activer, désactiver, liste d'accès, tags, supprimer) |
+| **Notifications** | webhooks (JSON/Home Assistant, Discord, ntfy, Gotify, Slack) avec choix des événements : mode urgence, certificats (échec, expiration, inconnu), sécurité (jetons, connexions, CrowdSec), mises à jour, nginx |
 | **Langue** | interface en français ou en anglais |
 | **Listes d'accès** | utilisateurs et mots de passe (authentification HTTP), règles IP autoriser/refuser (IPv4/IPv6, CIDR), mode « au moins une condition » ou « toutes », réponse en cas de refus (403 ou site par défaut), transmission facultative de l'authentification au service |
 | **Certificats** | Let's Encrypt par HTTP-01 ou DNS-01 (Cloudflare, OVH, Gandi, RFC 2136…, jokers compris), choix du type de clé (ECDSA P-384 par défaut, comme le recommande Let's Encrypt ; RSA 3072/4096 ; P-256 et RSA 2048 signalés « déconseillés » avec réémission en un clic), demandes traitées une par une (certbot n'accepte qu'une exécution à la fois), demande directement depuis la fenêtre d'un hôte ou d'un stream, import de certificats PEM, renouvellement par `certbot.timer` |
@@ -122,6 +123,46 @@ GitHub ne sert qu'au transport : l'archive téléchargée passe par la même vé
 Secours : `rpm-proxy lockdown-off` désactive le mode urgence. Autres commandes : `rpm-proxy rollback [version]` (revenir à une sauvegarde, aussi possible depuis le panel), `rpm-proxy update-status` (état, sauvegardes, historique), `rpm-proxy trust-key <cle.pub>` (ajouter une clé de signature de confiance dans `/etc/rpm-proxy/update-keys/`). Journaux : `/var/lib/rpm-proxy-updates/logs/` (lisibles aussi depuis le panel).
 
 Le passage à 0.7.0 lui-même se fait encore par la méthode ci-dessous (les versions précédentes n'ont pas la mise à jour intégrée).
+
+### Signature des versions (pour forker le projet)
+
+Chaque archive de RPM est signée. Une archive que RPM n'a pas pu vérifier n'est jamais installée par le panel, qu'elle soit déposée à la main ou téléchargée depuis GitHub. GitHub ne sert qu'au transport : la confiance repose uniquement sur la signature.
+
+**Comment ça marche**
+
+- `MANIFEST`, à la racine du dossier `rpm-proxy/`, liste **chaque fichier** de l'archive (y compris `node_modules`) avec son empreinte SHA-256 et son droit d'exécution, ainsi que chaque lien symbolique et sa cible. La première ligne donne la version (`rpm-proxy X.Y.Z`).
+- `SIGNATURE` contient l'identifiant de la clé (16 premiers caractères hexadécimaux du SHA-256 de la clé publique) et la signature **Ed25519** du manifeste.
+- À l'installation, `deploy/updater.mjs` vérifie, dans cet ordre :
+  1. que la clé fait partie des **clés de confiance** ;
+  2. que la signature du manifeste est valide ;
+  3. que le contenu extrait correspond **exactement** au manifeste : aucun fichier modifié, ajouté ou supprimé ;
+  4. qu'aucun lien ne pointe hors de l'archive.
+- **Clés de confiance :**
+  - `deploy/update-keys/*.pub` : livrées avec RPM. Une nouvelle version peut donc ajouter ou retirer des clés, à condition d'être elle-même signée par une clé déjà reconnue ;
+  - `/etc/rpm-proxy/update-keys/*.pub` : ajoutées par l'administrateur avec `rpm-proxy trust-key cle.pub` (root).
+- Seul root peut installer une archive non signée, en ligne de commande : `rpm-proxy update archive.tar.gz --non-signee`.
+- La clé privée ne doit **jamais** être dans le dépôt : le `.gitignore` exclut `*.pem`. Les fichiers `MANIFEST` et `SIGNATURE` ne sont pas versionnés non plus, car ils sont produits au moment de la construction.
+
+**Publier votre propre version (fork)**
+
+1. **Créez votre paire de clés Ed25519** (gardez `ma-cle.pem` hors du dépôt, en lieu sûr) :
+   ```bash
+   openssl genpkey -algorithm ed25519 -out ma-cle.pem
+   openssl pkey -in ma-cle.pem -pubout -out deploy/update-keys/mon-nom.pub
+   ```
+   Supprimez `deploy/update-keys/robotboss.pub` si vos installations ne doivent plus accepter les versions officielles.
+2. **Pointez la vérification des mises à jour vers votre dépôt** : `DEFAULT_REPO` dans `src/ghupdate.js` et `githubUpdate.repo` dans `src/store.js`. Le dépôt se change aussi dans le panel, sans modifier le code.
+3. **Construisez et signez.** La signature doit être la **dernière** étape : tout changement après la signature fait refuser l'archive.
+   ```bash
+   cd rpm-proxy && npm ci --omit=dev && cd ..          # dépendances incluses dans l'archive
+   node rpm-proxy/deploy/updater.mjs sign rpm-proxy ma-cle.pem
+   tar czf rpm-proxy-X.Y.Z.tar.gz rpm-proxy            # le dossier racine doit s'appeler « rpm-proxy »
+   ```
+   La version vient de `package.json`.
+4. **Publiez une release GitHub** avec l'étiquette `vX.Y.Z` et l'archive jointe sous le nom exact `rpm-proxy-X.Y.Z.tar.gz`, puis marquez-la comme dernière version (pas de préversion). Les panels configurés sur votre dépôt la proposent alors dans Paramètres → Mise à jour. Le dépôt officiel automatise cette étape avec un workflow sur une branche `release` : l'archive y est envoyée déjà signée, et GitHub crée l'étiquette et la release. La clé ne quitte donc jamais le poste de publication.
+5. **Pour les installations existantes** qui viennent de la version officielle, faites reconnaître votre clé une fois, en root : `rpm-proxy trust-key mon-nom.pub`. Sinon, la première archive de votre fork sera refusée (« signée par une clé inconnue »).
+
+**Changer de clé** : publiez une version signée par l'ancienne clé, qui ajoute la nouvelle `.pub` dans `deploy/update-keys/`. La version suivante peut alors être signée par la nouvelle clé et retirer l'ancienne. En cas de perte de la clé privée, il faut passer par `rpm-proxy trust-key` sur chaque installation.
 
 ### Depuis l'hôte Proxmox (recommandé)
 
@@ -397,7 +438,7 @@ Protections intégrées :
 
 > ⚠️ Les deux suites créent des hôtes, des utilisateurs et des certificats de test. **Ne les lancez jamais sur votre instance de production** : utilisez un conteneur jetable (par ex. `pct clone 120 999` puis travaillez dans le 999).
 
-**Tests fonctionnels** (`tests/e2e.sh`, 303 vérifications regroupées par fonction ; `HELPER=1 bash tests/e2e.sh` rejoue tout comme en production — RPM sous l'utilisateur `rpm-proxy`, configuration et certbot passés par l'assistant root — et `tests/fake-certbot.mjs` simule certbot (mêmes arguments, fichiers et droits) pour tester tout le parcours Let's Encrypt : double authentification, limitation de débit, pare-feu applicatif, proxy, défi anti-robots, liens d'accès temporaires, cache par hôte, redirections avancées, rechargement nginx refusé, SSO du panel et SSO par hôte, émetteurs OIDC, rôles, jetons d'API, types de clé, proxy amont, listes d'accès, journaux, HTTPS, streams et SSL des streams, statistiques, filtres et navigateurs, visiteurs en direct, blocage par pays (par hôte et global), corrections et mise à jour de la base de pays, listes communautaires, CrowdSec, persistance). Tests unitaires : `node tests/crowdsec-unit.mjs`, `node tests/useragent-unit.mjs`, `node tests/edge-unit.mjs` (défi et liens) `node tests/http3-unit.mjs` (génération HTTP/3), `node tests/lockdown-unit.mjs` (mode urgence automatique) et `node tests/guard-unit.mjs` (vérificateur de configuration de l'assistant root, TOTP). `bash tests/update.sh` teste la mise à jour dans un bac à sable (signatures refusées ou acceptées, installation, retour arrière automatique et manuel, panel, releases GitHub simulées). `bash tests/privsep.sh` lance l'assistant root sur un socket de test et vérifie qu'il refuse les configurations dangereuses, les liens symboliques et les arguments certbot non autorisés. Une instance de test tourne dans `/tmp/gd2` sur le port 8081, avec un fournisseur OpenID simulé et un service amont.
+**Tests fonctionnels** (`tests/e2e.sh`, 321 vérifications regroupées par fonction ; `HELPER=1 bash tests/e2e.sh` rejoue tout comme en production — RPM sous l'utilisateur `rpm-proxy`, configuration et certbot passés par l'assistant root — et `tests/fake-certbot.mjs` simule certbot (mêmes arguments, fichiers et droits) pour tester tout le parcours Let's Encrypt : double authentification, limitation de débit, pare-feu applicatif, proxy, défi anti-robots, liens d'accès temporaires, cache par hôte, redirections avancées, rechargement nginx refusé, SSO du panel et SSO par hôte, émetteurs OIDC, rôles, jetons d'API, types de clé, proxy amont, listes d'accès, journaux, HTTPS, streams et SSL des streams, statistiques, filtres et navigateurs, visiteurs en direct, blocage par pays (par hôte et global), corrections et mise à jour de la base de pays, listes communautaires, CrowdSec, persistance). Tests unitaires : `node tests/crowdsec-unit.mjs`, `node tests/useragent-unit.mjs`, `node tests/edge-unit.mjs` (défi et liens) `node tests/http3-unit.mjs` (génération HTTP/3), `node tests/lockdown-unit.mjs` (mode urgence automatique), `node tests/notify-unit.mjs` (notifications) et `node tests/guard-unit.mjs` (vérificateur de configuration de l'assistant root, TOTP). `bash tests/update.sh` teste la mise à jour dans un bac à sable (signatures refusées ou acceptées, installation, retour arrière automatique et manuel, panel, releases GitHub simulées). `bash tests/privsep.sh` lance l'assistant root sur un socket de test et vérifie qu'il refuse les configurations dangereuses, les liens symboliques et les arguments certbot non autorisés. Une instance de test tourne dans `/tmp/gd2` sur le port 8081, avec un fournisseur OpenID simulé et un service amont.
 
 ```bash
 systemctl stop rpm-proxy

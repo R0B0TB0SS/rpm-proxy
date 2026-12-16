@@ -1406,6 +1406,7 @@
                 <div class="card-body mt-0 pt-0">
                   <div class="list-group list-group-transparent">
                     <a href="#" class="list-group-item list-group-item-action d-flex align-items-center" :class="settingsTab === 'default-site' && 'active'" @click.prevent="settingsTab = 'default-site'">Site par défaut</a>
+                    <a href="#" class="list-group-item list-group-item-action d-flex align-items-center" :class="settingsTab === 'error-page' && 'active'" @click.prevent="settingsTab = 'error-page'">Page d'erreur<span class="badge bg-green-lt ms-auto" x-show="settings.errorPage?.enabled">active</span></a>
                     <a href="#" class="list-group-item list-group-item-action d-flex align-items-center" :class="settingsTab === 'sso' && 'active'" @click.prevent="settingsTab = 'sso'">Authentification SSO</a>
                     <a href="#" class="list-group-item list-group-item-action d-flex align-items-center" :class="settingsTab === 'geo' && 'active'" @click.prevent="settingsTab = 'geo'; countries.length || loadCountries()">Blocage par pays<span class="badge bg-red-lt ms-auto" x-show="settings.geoBlock &amp;&amp; settings.geoBlock.mode !== 'off'">actif</span></a>
                     <a href="#" class="list-group-item list-group-item-action d-flex align-items-center" :class="settingsTab === 'waf' && 'active'" @click.prevent="openWafTab()">Pare-feu applicatif<span class="badge ms-auto" :class="settings.waf?.mode === 'block' ? 'bg-red-lt' : 'bg-orange-lt'" x-show="settings.waf &amp;&amp; settings.waf.mode !== 'off'" x-text="settings.waf?.mode === 'block' ? 'blocage' : 'surveillance'"></span></a>
@@ -1413,6 +1414,7 @@
                     <a href="#" class="list-group-item list-group-item-action d-flex align-items-center" :class="settingsTab === 'challenge' && 'active'" @click.prevent="settingsTab = 'challenge'; countries.length || loadCountries()">Défi anti-robots<span class="badge bg-orange-lt ms-auto" x-show="settings.challengeGlobal &amp;&amp; settings.challengeGlobal.mode !== 'off'">actif</span></a>
                     <a href="#" class="list-group-item list-group-item-action d-flex align-items-center" :class="settingsTab === 'geodata' && 'active'" @click.prevent="openGeoData()">Localisation des IP</a>
                     <a href="#" class="list-group-item list-group-item-action d-flex align-items-center" :class="settingsTab === 'network' && 'active'" @click.prevent="settingsTab = 'network'; loadDiagnostic()">Réseau et diagnostic</a>
+                    <a href="#" class="list-group-item list-group-item-action d-flex align-items-center" :class="settingsTab === 'notify' && 'active'" @click.prevent="openNotifyTab()">Notifications<span class="badge bg-red-lt ms-auto" x-show="notifyState?.webhooks?.some((w) => w.status &amp;&amp; !w.status.ok)" title="Dernier envoi en échec">!</span</a>
                     <a href="#" class="list-group-item list-group-item-action d-flex align-items-center" :class="settingsTab === 'general' && 'active'" @click.prevent="settingsTab = 'general'">Général</a>
                     <a href="#" class="list-group-item list-group-item-action d-flex align-items-center" :class="settingsTab === 'update' && 'active'" @click.prevent="openUpdateTab()">Mise à jour<span class="badge bg-blue-lt ms-auto" x-show="upd?.state === 'running'">en cours</span><span class="badge bg-orange-lt ms-auto" x-show="gh?.available &amp;&amp; upd?.state !== 'running'" x-text="gh?.latest?.version"></span></a>
                   </div>
@@ -1761,6 +1763,85 @@
                   </div>
                   <div class="card-footer bg-transparent"><div class="btn-list justify-content-end"><button class="btn btn-accent" @click="saveSecurity()">Enregistrer</button></div></div>
                 </div>
+
+<template x-if="settingsTab === 'error-page' &amp;&amp; settings.errorPage">
+                <div>
+                  <div class="card-body">
+                    <div class="d-flex align-items-center mb-1"><h2 class="m-0 me-auto">Page d'erreur</h2><label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" x-model="settings.errorPage.enabled"></label></div>
+                    <p class="text-secondary mb-4">Votre page pour tous les hôtes proxy quand le service est injoignable ou en erreur. Le code d'erreur est conservé. Un hôte peut avoir sa propre page ou s'exclure (onglet « Trafic »).</p>
+                    <div :class="!settings.errorPage.enabled &amp;&amp; 'opacity-50'">
+                      <div class="mb-3">
+                        <template x-for="c in [[502, '502 injoignable'], [503, '503 indisponible'], [504, '504 délai dépassé'], [500, '500 erreur interne']]" :key="c[0]">
+                          <label class="form-check form-check-inline"><input class="form-check-input" type="checkbox" :value="c[0]" x-model.number="settings.errorPage.codes" :disabled="!settings.errorPage.enabled"><span class="form-check-label" x-text="c[1]"></span></label>
+                        </template>
+                      </div>
+                      <div class="d-flex align-items-end mb-2">
+                        <label class="form-label mb-0 me-auto">Code HTML</label>
+                        <span class="small text-secondary me-2" x-text="fmtSize(new Blob([settings.errorPage.html || '']).size) + ' / 100 Ko'"></span>
+                        <button type="button" class="btn btn-sm" @click="errPreview = !errPreview"><i class="ti me-1" :class="errPreview ? 'ti-code' : 'ti-eye'"></i><span x-text="errPreview ? 'Code' : 'Aperçu'"></span></button>
+                      </div>
+                      <template x-if="!errPreview"><textarea class="form-control font-monospace html-editor" rows="14" x-model="settings.errorPage.html" spellcheck="false" :disabled="!settings.errorPage.enabled" placeholder="<!doctype html>&#10;<h1>Service momentanément indisponible</h1>"></textarea></template>
+                      <template x-if="errPreview"><iframe class="html-preview" sandbox="" :srcdoc="settings.errorPage.html || '<p style=&quot;font-family:sans-serif;color:#888&quot;>Page vide</p>'" title="Aperçu de la page d'erreur"></iframe></template>
+                      <small class="form-hint">Un seul fichier : CSS et JavaScript dans la page. « 500 » remplace aussi les pages d'erreur des applications.</small>
+                    </div>
+                  </div>
+                  <div class="card-footer bg-transparent"><div class="btn-list justify-content-end"><button class="btn btn-accent" @click="saveGeneral()">Enregistrer</button></div></div>
+                </div>
+                </template>
+<template x-if="settingsTab === 'notify'">
+                <div>
+                  <div class="card-body">
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-1"><h2 class="m-0 me-auto">Notifications</h2><button type="button" class="btn btn-sm btn-accent" x-show="!hookForm &amp;&amp; (notifyState?.webhooks?.length || 0) < 10" @click="editHook(null)"><i class="ti ti-plus me-1"></i>Ajouter un webhook</button></div>
+                    <p class="text-secondary mb-4">Envoyées à vos webhooks quand un événement choisi se produit : Home Assistant, Discord, ntfy, Gotify, Slack…</p>
+
+                    <template x-if="hookForm">
+                      <form class="border rounded p-3 mb-4" @submit.prevent="saveHook()">
+                        <div class="row g-2">
+                          <div class="col-md-4"><label class="form-label">Nom</label><input type="text" class="form-control" x-model="hookForm.name" maxlength="60" placeholder="Téléphone, Discord…" required></div>
+                          <div class="col-md-3"><label class="form-label">Format</label><select class="form-select" x-model="hookForm.format"><option value="json">JSON (Home Assistant, n8n…)</option><option value="discord">Discord</option><option value="ntfy">ntfy</option><option value="gotify">Gotify</option><option value="slack">Slack / Mattermost</option></select></div>
+                          <div class="col-md-5"><label class="form-label">Adresse du webhook</label><input type="url" class="form-control font-monospace" x-model="hookForm.url" :placeholder="hookForm.id ? hookForm.maskedUrl + ' (vide = inchangée)' : hookPlaceholder(hookForm.format)" spellcheck="false" autocomplete="off"></div>
+                        </div>
+                        <div class="small text-secondary mt-1" x-text="hookHelp(hookForm.format)"></div>
+                        <template x-if="hookForm.format === 'json'">
+                          <div class="mt-2"><label class="form-label">Secret de signature <span class="text-secondary fw-normal">(facultatif)</span></label><input type="password" class="form-control font-monospace" x-model="hookForm.secret" :placeholder="hookForm.hasSecret ? '•••••• enregistré (vide = inchangé)' : 'en-tête X-RPM-Signature: sha256=…'" autocomplete="new-password"></div>
+                        </template>
+                        <div class="mt-3">
+                          <div class="d-flex align-items-center mb-2"><label class="form-label m-0 me-auto">Événements</label><a href="#" class="small me-3" @click.prevent="hookForm.events = notifyState.events.map((e) => e.key)">Tout</a><a href="#" class="small" @click.prevent="hookForm.events = notifyState.events.filter((e) => e.def).map((e) => e.key)">Recommandés</a></div>
+                          <template x-for="g in [['security', 'Sécurité'], ['certs', 'Certificats'], ['system', 'Système']]" :key="g[0]">
+                            <div class="mb-2">
+                              <div class="text-uppercase small text-secondary fw-bold mb-1" x-text="g[1]"></div>
+                              <template x-for="e in notifyState.events.filter((x) => x.group === g[0])" :key="e.key">
+                                <label class="form-check mb-1"><input class="form-check-input" type="checkbox" :value="e.key" x-model="hookForm.events"><span class="form-check-label"><span x-text="e.label"></span><span class="badge ms-2" :class="{ critical: 'bg-red-lt', warning: 'bg-orange-lt', info: 'bg-secondary-lt' }[e.severity]" x-text="{ critical: 'critique', warning: 'attention', info: 'info' }[e.severity]"></span></span></label>
+                              </template>
+                            </div>
+                          </template>
+                        </div>
+                        <label class="form-check form-switch mt-2"><input class="form-check-input" type="checkbox" x-model="hookForm.enabled"><span class="form-check-label">Actif</span></label>
+                        <div class="btn-list mt-3"><button type="submit" class="btn btn-accent" :disabled="busy">Enregistrer</button><button type="button" class="btn" @click="hookForm = null">Annuler</button></div>
+                      </form>
+                    </template>
+
+                    <template x-if="notifyState &amp;&amp; !notifyState.webhooks.length &amp;&amp; !hookForm">
+                      <div class="text-center text-secondary py-4"><i class="ti ti-bell-off fs-1 d-block mb-2"></i>Aucun webhook. Ajoutez-en un pour recevoir les alertes.</div>
+                    </template>
+                    <template x-for="w in (notifyState?.webhooks || [])" :key="w.id">
+                      <div class="hook-row" :class="!w.enabled &amp;&amp; 'opacity-50'">
+                        <div class="me-auto min-w-0">
+                          <div class="fw-medium"><span x-text="w.name"></span><span class="badge bg-secondary-lt ms-2" x-text="w.format"></span><span class="badge bg-secondary-lt ms-1" x-show="!w.enabled">désactivé</span></div>
+                          <div class="small text-secondary font-monospace text-truncate" x-text="w.url"></div>
+                          <div class="small text-secondary" x-text="`${w.events.length} événement${w.events.length > 1 ? 's' : ''}`"></div>
+                          <template x-if="w.status"><div class="small" :class="w.status.ok ? 'text-green' : 'text-red'"><i class="ti me-1" :class="w.status.ok ? 'ti-check' : 'ti-alert-triangle'"></i><span x-text="(w.status.ok ? 'Envoyé ' : 'Échec ') + fmtAgo(w.status.at) + (w.status.ok ? '' : ' : ' + w.status.error)"></span></div></template>
+                        </div>
+                        <div class="btn-list flex-nowrap">
+                          <button type="button" class="btn btn-sm" @click="testHook(w)" :disabled="busy"><i class="ti ti-send me-1"></i>Tester</button>
+                          <button type="button" class="btn btn-sm btn-icon" title="Modifier" @click="editHook(w)"><i class="ti ti-edit"></i></button>
+                          <button type="button" class="btn btn-sm btn-icon btn-ghost-danger" title="Supprimer" @click="deleteHook(w)"><i class="ti ti-trash"></i></button>
+                        </div>
+                      </div>
+                    </template>
+                  </div>
+                </div>
+                </template>
 
                 <div x-show="settingsTab === 'update'">
                   <div class="card-body">
@@ -2230,6 +2311,9 @@
                     <div class="mb-4">
                       <div class="d-flex align-items-center mb-2"><h4 class="m-0 me-auto"><i class="ti ti-file-alert me-1"></i>Page d'erreur</h4><label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" x-model="modal.data.errorPage.enabled"></label></div>
                       <div class="text-secondary small mb-3">Votre page quand le service est injoignable ou en erreur. Le code d'erreur est conservé.</div>
+                      <template x-if="!modal.data.errorPage.enabled &amp;&amp; globalErrorPageOn">
+                        <label class="form-check mb-3"><input class="form-check-input" type="checkbox" x-model="modal.data.errorPage.noGlobal"><span class="form-check-label">Ne pas appliquer la page d'erreur globale<span class="form-check-description">Sinon, la page des Paramètres s'applique à cet hôte.</span></span></label>
+                      </template>
                       <div :class="!modal.data.errorPage.enabled &amp;&amp; 'opacity-50'">
                         <div class="mb-3">
                           <template x-for="c in [[502, '502 injoignable'], [503, '503 indisponible'], [504, '504 délai dépassé'], [500, '500 erreur interne']]" :key="c[0]">

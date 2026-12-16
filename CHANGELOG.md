@@ -1,5 +1,15 @@
 # Nouveautés de RPM
 
+## 0.7.10 — Notifications par webhook, page d'erreur globale
+- Paramètres → **Notifications** : jusqu'à 10 webhooks (JSON pour Home Assistant / n8n, Discord, ntfy, Gotify, Slack / Mattermost)
+- Pour chaque webhook, choix des événements : mode urgence, certificat inconnu (CT), jeton refusé, échecs de connexion, connexion d'un admin, blocages CrowdSec, échec ou expiration d'un certificat, renouvellement, nouvelle version, résultat d'une mise à jour, configuration nginx refusée, ou tout le journal d'audit
+- Bouton « Tester », dernier envoi affiché (succès ou erreur), une nouvelle tentative après 30 s ; blocages et échecs de connexion regroupés par minute
+- JSON : signature HMAC-SHA256 facultative (en-tête X-RPM-Signature) ; adresses et secrets masqués dans le panel
+- Paramètres → **Page d'erreur** : une page commune à tous les hôtes proxy quand le service est en panne (code d'erreur conservé) ; la page propre d'un hôte prime, et un hôte peut s'en exclure (onglet Trafic)
+- « En direct » : les requêtes de rafraîchissement du panel lui-même (/api/live) ne sont plus affichées
+- Interrupteurs : le libellé ne se coupe plus (« Acti / f »)
+- README : fonctionnement de la signature des versions et marche à suivre pour un fork
+
 ## 0.7.9 — Mode urgence, pages personnalisées, interface en anglais
 - **Mode urgence** (icône en haut du panel) : tout ce qui vient de l'extérieur est coupé (hôtes et panel), réseau local et liste blanche servis ; 1 h, 4 h, 24 h ou jusqu'à désactivation ; secours `rpm-proxy lockdown-off`
 - **Mode urgence automatique** : sur un pic de requêtes ou de bande passante venant de l'extérieur (×10 la moyenne de l'heure précédente, seuils réglables), activé seul pendant 1 h puis désactivé seul

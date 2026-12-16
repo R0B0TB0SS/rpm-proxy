@@ -11,6 +11,8 @@ const events = []; // { t, key, method, path, status, ip, cc, bytes, ua: { brows
 export function record(line, key) {
   const e = parseLine(line);
   if (!e) return;
+  // Le rafraîchissement du « En direct » lui-même (panel ouvert par son domaine) n'est pas montré
+  if (e.method === 'GET' && /^\/api\/live(\?|$)/.test(e.path || '')) return;
   // L'heure du journal est à la seconde : on garde l'ordre d'arrivée pour les requêtes simultanées
   const now = Date.now();
   if (e.t > now + 60e3 || e.t < now - KEEP_MS) return;

@@ -33,6 +33,7 @@ import * as updater from '../deploy/updater.mjs';
 import * as ghupdate from './ghupdate.js';
 import * as lockdown from './lockdown.js';
 import * as ct from './ct.js';
+import * as notify from './notify.js';
 
 const ADMIN_COOKIE = 'rpm_admin';
 const STATE_COOKIE = 'rpm_oidc_state';
@@ -311,7 +312,7 @@ function errorPageInput(e) {
   const enabled = v.bool(e.enabled);
   if (enabled && !html.trim()) throw new v.ValidationError('Page d\'erreur : collez le code HTML de la page');
   if (enabled && !codes.length) throw new v.ValidationError('Page d\'erreur : choisissez au moins un code (502, 503…)');
-  return { enabled, html, codes: codes.length ? codes : [502, 503, 504] };
+  return { enabled, html, codes: codes.length ? codes : [502, 503, 504], noGlobal: v.bool(e.noGlobal) };
 }
 // Anti-hotlinking : extensions protégées, sites autorisés en plus de l'hôte lui-même
 const REFERER_RE = /^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -499,7 +500,7 @@ const ownerOf = (x) => store.data.users.find((u) => u.id === x.ownerId) || store
 export const ROLES = { admin: 'Administrateur', manager: 'Gestionnaire', viewer: 'Lecture seule' };
 const RANK = { viewer: 1, manager: 2, admin: 3 };
 // Réservé aux administrateurs : comptes, paramètres, diagnostic, application manuelle de nginx
-const ADMIN_ONLY = [/^\/api\/ct\/settings$/, /^\/api\/lockdown(\/|$)/, /^\/api\/users(\/|$)/, /^\/api\/settings(\/|$)/, /^\/api\/crowdsec\/settings$/, /^\/api\/crowdsec\/blocklists\//, /^\/api\/diagnostic$/, /^\/api\/nginx\//, /^\/api\/geo\/(update|reset)$/];
+const ADMIN_ONLY = [/^\/api\/notify(\/|$)/, /^\/api\/ct\/settings$/, /^\/api\/lockdown(\/|$)/, /^\/api\/users(\/|$)/, /^\/api\/settings(\/|$)/, /^\/api\/crowdsec\/settings$/, /^\/api\/crowdsec\/blocklists\//, /^\/api\/diagnostic$/, /^\/api\/nginx\//, /^\/api\/geo\/(update|reset)$/];
 // Accessible à tous pour leur propre compte (pas avec un jeton d'API)
 const SELF = [/^\/api\/me$/, /^\/api\/tokens(\/|$)/];
 
@@ -1337,6 +1338,79 @@ export function buildAdmin() {
       throw httpError(404, 'Journal introuvable');
     }
   });
+  // Notifications par webhook (administrateurs) : l'adresse et le secret ne sont jamais renvoyés en entier
+  const maskUrl = (u) => {
+    try {
+      const x = new URL(u);
+      const m = (t) => (t.length > 12 ? `${t.slice(0, 4)}…` : t);
+      x.pathname = x.pathname.split('/').map(m).join('/');
+      for (const [k, val] of [...x.searchParams]) x.searchParams.set(k, m(val));
+      x.username = x.username ? '…' : '';
+      x.password = '';
+      return decodeURI(x.toString());
+    } catch {
+      return '…';
+    }
+  };
+  const publicHook = (w) => ({ id: w.id, name: w.name, format: w.format, url: maskUrl(w.url), enabled: w.enabled, events: w.events, hasSecret: !!w.secret, status: notify.status(w.id) });
+  const hookInput = (b, old) => {
+    const name = String(b.name ?? old?.name ?? '').trim().slice(0, 60);
+    if (!name) throw new v.ValidationError('Donnez un nom au webhook');
+    const format = String(b.format ?? old?.format ?? 'json');
+    if (!notify.FORMATS.includes(format)) throw new v.ValidationError('Format de webhook inconnu');
+    let url = String(b.url ?? '').trim();
+    if (!url && old) url = old.url;
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch {
+      throw new v.ValidationError('Adresse du webhook invalide (https://…)');
+    }
+    if (!/^https?:$/.test(parsed.protocol) || url.length > 1000 || /\s/.test(url)) throw new v.ValidationError('Adresse du webhook invalide (http:// ou https://)');
+    const events = [...new Set(Array.isArray(b.events) ? b.events.map(String) : old?.events || [])].filter((e) => notify.EVENTS.some((x) => x.key === e));
+    if (!events.length) throw new v.ValidationError('Choisissez au moins un événement');
+    let secret = old?.secret || '';
+    if (b.secret) secret = String(b.secret).slice(0, 200);
+    if (v.bool(b.clearSecret)) secret = '';
+    return { id: old?.id || crypto.randomBytes(6).toString('hex'), name, format, url, enabled: b.enabled === undefined ? old?.enabled ?? true : v.bool(b.enabled), events, secret };
+  };
+  const hooks = () => (store.settings.notify ||= { webhooks: [] }).webhooks;
+  app.get('/api/notify', async () => ({ events: notify.EVENTS.map(({ key, group, label, severity, def }) => ({ key, group, label, severity, def })), formats: notify.FORMATS, webhooks: hooks().map(publicHook) }));
+  app.post('/api/notify/webhooks', async (req) => {
+    if (hooks().length >= 10) throw new v.ValidationError('10 webhooks au maximum');
+    const w = hookInput(req.body || {}, null);
+    hooks().push(w);
+    store.save();
+    audit(req, 'notification : webhook ajouté', `${w.name} (${w.format}, ${w.events.length} événement${w.events.length > 1 ? 's' : ''})`);
+    return publicHook(w);
+  });
+  const findHook = (id) => {
+    const w = hooks().find((x) => x.id === String(id));
+    if (!w) throw httpError(404, 'Webhook introuvable');
+    return w;
+  };
+  app.put('/api/notify/webhooks/:id', async (req) => {
+    const old = findHook(req.params.id);
+    const w = hookInput(req.body || {}, old);
+    Object.assign(old, w);
+    store.save();
+    audit(req, 'notification : webhook modifié', `${w.name}${w.enabled ? '' : ' (désactivé)'}`);
+    return publicHook(old);
+  });
+  app.delete('/api/notify/webhooks/:id', async (req) => {
+    const w = findHook(req.params.id);
+    store.settings.notify.webhooks = hooks().filter((x) => x !== w);
+    notify.forget(w.id);
+    store.save();
+    audit(req, 'notification : webhook supprimé', w.name);
+    return { ok: true };
+  });
+  app.post('/api/notify/webhooks/:id/test', async (req) => {
+    const w = findHook(req.params.id);
+    const r = await notify.test(w);
+    return { ...r, status: notify.status(w.id) };
+  });
+
   // Surveillance Certificate Transparency : consultation et acquittement (gestionnaires), réglages (admins)
   app.get('/api/ct', async () => ct.status());
   app.post('/api/ct/check', async () => ct.check());
@@ -1670,6 +1744,7 @@ export function buildAdmin() {
     s.oidc.hasClientSecret = !!s.oidc.clientSecret;
     delete s.oidc.clientSecret;
     if (s.githubUpdate) delete s.githubUpdate.token;
+    delete s.notify; // webhooks : adresses et secrets via /api/notify seulement (masqués)
     s.callbackUrls = allowedOrigins().map(callbackUrl);
     // Hôtes exclus de la règle de pays globale (onglet « Sécurité » de l'hôte)
     s.wafExcluded = store.data.proxyHosts.filter((h) => h.waf?.mode === 'off').map((h) => h.domains[0]);
@@ -1704,6 +1779,12 @@ export function buildAdmin() {
         s.defaultHtmlStatus = code;
       }
       if (s.defaultSite === 'custom' && !s.defaultHtml.trim() && s.defaultHtmlStatus !== 444) throw new v.ValidationError('Collez le code HTML de votre page');
+      // Page d'erreur globale des hôtes proxy (service injoignable ou en erreur)
+      if (b.errorPage !== undefined) {
+        const e = errorPageInput(b.errorPage);
+        delete e.noGlobal;
+        s.errorPage = e;
+      }
       if (b.defaultRedirect !== undefined) {
         const r = String(b.defaultRedirect || '').trim();
         if (r && !/^https?:\/\/[A-Za-z0-9.\-:\[\]]+(\/[A-Za-z0-9._~\-\/%@+=:,?&#]*)?$/.test(r)) throw new v.ValidationError('URL de redirection invalide');

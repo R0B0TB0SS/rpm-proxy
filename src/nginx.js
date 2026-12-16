@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import { config } from './config.js';
 import { store } from './store.js';
 import { isActive as lockdownActive } from './lockdown.js';
+import * as notify from './notify.js';
 import { bannedList, SENSITIVE, SCANNERS } from './crowdsec.js';
 import { allEntries as blocklistEntries } from './blocklists.js';
 import { rangesForCountries, LAN_V4_RANGES, LAN_V6_CIDRS } from './geoip.js';
@@ -318,15 +319,26 @@ function deniedLocation(listId) {
 // ---------------------------- Pages d'erreur par hôte ----------------------------
 // Service amont en panne ou en erreur : votre page HTML, avec le code d'origine (502, 503…) conservé.
 export const ERROR_CODES = [500, 502, 503, 504];
-const errorPageOn = (h) => !!(h.errorPage?.enabled && h.errorPage.html && h.errorPage.codes?.length);
-function errorPageLines(h) {
-  if (!errorPageOn(h)) return [];
-  // proxy_intercept_errors : aussi pour les erreurs renvoyées par le service lui-même
-  return ['proxy_intercept_errors on;', `error_page ${h.errorPage.codes.join(' ')} @rpm_err_h${h.id};`];
+const pageOn = (p) => !!(p?.enabled && p.html && p.codes?.length);
+const globalErrorPage = () => store.settings.errorPage;
+// Page effective : celle de l'hôte, sinon la page globale (Paramètres) sauf si l'hôte s'en exclut
+function effectiveErrorPage(h) {
+  if (pageOn(h.errorPage)) return { page: h.errorPage, name: `@rpm_err_h${h.id}` };
+  if (pageOn(globalErrorPage()) && !h.errorPage?.noGlobal) return { page: globalErrorPage(), name: '@rpm_err_global', global: true };
+  return null;
 }
+function errorPageLines(h) {
+  const e = effectiveErrorPage(h);
+  if (!e) return [];
+  // proxy_intercept_errors : aussi pour les erreurs renvoyées par le service lui-même
+  return ['proxy_intercept_errors on;', `error_page ${e.page.codes.join(' ')} ${e.name};`];
+}
+const errorLocation = (name, page) => [`location ${name} {`, '    default_type text/html;', '    charset utf-8;', '    add_header Cache-Control "no-store" always;', `    return 200 '${nginxQuoted(page.html)}';`, '}'].join('\n');
 function errorPageLocation(h) {
-  if (!errorPageOn(h)) return null;
-  return [`location @rpm_err_h${h.id} {`, '    default_type text/html;', '    charset utf-8;', '    add_header Cache-Control "no-store" always;', `    return 200 '${nginxQuoted(h.errorPage.html)}';`, '}'].join('\n');
+  const e = effectiveErrorPage(h);
+  if (!e) return null;
+  // Page globale : un seul fichier partagé par tous les hôtes
+  return e.global ? `include ${D()}/snippets/error-page.conf;` : errorLocation(e.name, e.page);
 }
 
 // ---------------------------- Anti-hotlinking par hôte ----------------------------
@@ -868,6 +880,8 @@ server {
   } catch { /* signalé par nginx -t si vraiment impossible */ }
   files['crowdsec/stream-deny.conf'] = ['# Clients bloqués par CrowdSec et listes communautaires (généré par RPM)', ...banned.map((ip) => `deny ${ip};`), ...(listed.length ? exempt.map((c) => `allow ${c};`) : []), ...listed.map((c) => `deny ${c};`), ''].join('\n');
   // $rpm_block : cause d'un refus, écrite dans le journal (vide = requête non bloquée)
+  // Page d'erreur globale (Paramètres), incluse par les hôtes qui l'utilisent
+  files['snippets/error-page.conf'] = pageOn(globalErrorPage()) ? errorLocation('@rpm_err_global', globalErrorPage()) + '\n' : '# Page d\'erreur globale désactivée\n';
   files['snippets/crowdsec.conf'] = 'set $rpm_block "";\nif ($rpm_deny) {\n    set $rpm_block $rpm_deny;\n    return 403;\n}\n'
     // Mode urgence : connexion fermée pour tout ce qui ne vient pas du réseau local (sauf validations Let's Encrypt)
     + (lockdownActive() ? '# Mode urgence\nset $rpm_ld "${rpm_rl_exempt}${rpm_acme_path}";\nif ($rpm_ld = "00") {\n    set $rpm_block lockdown;\n    return 444;\n}\n' : '');
@@ -940,6 +954,7 @@ let applying = Promise.resolve();
 export function applyNginx() {
   const run = applying.then(doApply, doApply);
   applying = run.catch(() => {});
+  run.catch((e) => notify.emit('nginx.failed', { title: 'Configuration nginx refusée', message: `L'ancienne configuration reste en place.\n${String(e.message).slice(0, 900)}`, once: String(e.message).slice(0, 200), onceFor: 600e3 }));
   return run;
 }
 

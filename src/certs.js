@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { config } from './config.js';
 import { store } from './store.js';
+import * as notify from './notify.js';
 import { helperEnabled, helperCall } from './privileged.js';
 import { applyNginx } from './nginx.js';
 
@@ -241,6 +242,7 @@ export function requestLetsEncrypt(cert, { force = false } = {}) {
       c.status = 'error';
       c.lastError = log.slice(-15).join('\n');
       store.save();
+      notify.emit('cert.failed', { title: 'Échec du certificat', message: `${c.domains.join(', ')}\n${log.slice(-4).join('\n').slice(0, 800)}` });
     }
   }
 }
@@ -262,6 +264,16 @@ export function refreshExpiry() {
   let changed = false;
   for (const c of store.data.certificates) {
     const info = inspect(c);
+    // Renouvelé par certbot.timer (nouvelle date d'expiration plus lointaine)
+    if (info && c.expiresAt && Date.parse(info.expiresAt) > Date.parse(c.expiresAt) + 86400e3) {
+      notify.emit('cert.obtained', { title: 'Certificat renouvelé', message: `${c.domains.join(', ')} — valable jusqu'au ${info.expiresAt.slice(0, 10)}` });
+    }
+    // Expiration proche : un rappel par jour et par certificat
+    const exp = Date.parse(info?.expiresAt || c.expiresAt || '');
+    if (exp && exp - Date.now() < 14 * 86400e3) {
+      const days = Math.max(0, Math.floor((exp - Date.now()) / 86400e3));
+      notify.emit('cert.expiring', { title: exp < Date.now() ? 'Certificat expiré' : 'Certificat bientôt expiré', message: `${c.domains.join(', ')} — ${exp < Date.now() ? 'expiré' : `expire dans ${days} jour${days > 1 ? 's' : ''}`} (${new Date(exp).toISOString().slice(0, 10)})${c.provider === 'letsencrypt' ? '. Le renouvellement automatique semble bloqué.' : '. Certificat importé : à remplacer.'}`, once: `cert-${c.id}` });
+    }
     if (info && info.expiresAt !== c.expiresAt) {
       c.expiresAt = info.expiresAt;
       if (c.status !== 'pending') c.status = 'valid';

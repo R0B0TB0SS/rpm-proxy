@@ -10,6 +10,7 @@
 // est nécessaire. Il est gardé dans db.json (600) et n'est jamais renvoyé au navigateur.
 import { store } from './store.js';
 import { cmpVersion } from '../deploy/updater.mjs';
+import * as notify from './notify.js';
 
 export const DEFAULT_REPO = 'R0B0TB0SS/rpm-proxy';
 const API = () => (process.env.RPM_GITHUB_API || 'https://api.github.com').replace(/\/+$/, '');
@@ -74,6 +75,7 @@ export async function check() {
           asset: asset ? { id: Number(asset.id), size: Number(asset.size) || 0 } : null,
         },
       };
+      if (asset && cmpVersion(version, running) > 0) notify.emit('update.available', { title: `RPM ${version} est disponible`, message: `${state.latest.notes.slice(0, 8).map((x) => `• ${x}`).join('\n')}\nInstallation : Paramètres → Mise à jour.`, once: version, onceFor: 365 * 86400e3 });
     } catch (e) {
       state = { ...state, checkedAt: new Date().toISOString(), error: e.name === 'TimeoutError' ? 'GitHub ne répond pas' : e.message === 'fetch failed' ? 'GitHub injoignable (connexion Internet du conteneur ?)' : e.message };
     }

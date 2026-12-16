@@ -660,6 +660,24 @@ C3=$(curl -s -o /dev/null -w "%{http_code}" --interface $FR $RF http://feat.test
 check "bande passante : au-delà de 2 connexions simultanées par visiteur → 429" '[[ $C3 == 429 ]]'
 check "modification sans les nouveaux champs : tags et réglages conservés" '[[ $(api PUT /api/proxy-hosts/$FID "{\"domains\":\"feat.test.lan\",\"forwardHost\":\"127.0.0.1\",\"forwardPort\":9000}") == *"\"tags\":[\"média\",\"test\"]"*"\"hotlink\":{\"enabled\":true"* ]]'
 
+echo "== Page d erreur globale"
+cat > /tmp/e2e/glob.html <<'HTML'
+<!doctype html><h1>Panne globale</h1><p>$ 'ok' \ fin</p>
+HTML
+GP=$(node -e "console.log(JSON.stringify({errorPage:{enabled:true,codes:[502,503],html:require('fs').readFileSync('/tmp/e2e/glob.html','utf8')}}))")
+check "page globale vide refusée" '[[ $(api PUT /api/settings/general "{\"errorPage\":{\"enabled\":true,\"codes\":[502],\"html\":\"\"}}") == *"collez le code HTML"* ]]'
+api PUT /api/settings/general "$GP" >/dev/null
+E1=$(api POST /api/proxy-hosts '{"domains":"panne1.test.lan","forwardHost":"127.0.0.1","forwardPort":9}' | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
+E2=$(api POST /api/proxy-hosts '{"domains":"panne2.test.lan","forwardHost":"127.0.0.1","forwardPort":9,"errorPage":{"enabled":false,"noGlobal":true,"codes":[502],"html":""}}' | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
+check "page globale : hôte sans page propre → page globale, code 502 conservé" '[[ $(curl -s -o /tmp/e2e/g1.out -w "%{http_code}" --resolve panne1.test.lan:80:127.0.0.1 http://panne1.test.lan/) == 502 ]] && cmp -s /tmp/e2e/glob.html /tmp/e2e/g1.out'
+E3=$(api POST /api/proxy-hosts '{"domains":"panne3.test.lan","forwardHost":"127.0.0.1","forwardPort":9000}' | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
+check "page globale : erreur 503 renvoyée par le service aussi remplacée (code 503)" '[[ $(curl -s -o /tmp/e2e/g3.out -w "%{http_code}" --resolve panne3.test.lan:80:127.0.0.1 http://panne3.test.lan/status/503) == 503 ]] && cmp -s /tmp/e2e/glob.html /tmp/e2e/g3.out'
+check "page globale : la page propre d un hôte prime (feat.test.lan)" '[[ $(curl -s -o /tmp/e2e/g4.out -w "%{http_code}" $RF http://feat.test.lan/status/503) == 503 ]] && cmp -s /tmp/e2e/err.html /tmp/e2e/g4.out'
+check "page globale : hôte exclu → page nginx d origine" '[[ $(curl -s -o /tmp/e2e/g2.out -w "%{http_code}" --resolve panne2.test.lan:80:127.0.0.1 http://panne2.test.lan/) == 502 ]] && ! cmp -s /tmp/e2e/glob.html /tmp/e2e/g2.out && grep -qi "nginx\|bad gateway" /tmp/e2e/g2.out'
+api PUT /api/settings/general '{"errorPage":{"enabled":false,"codes":[502,503],"html":""}}' >/dev/null
+check "page globale désactivée : page nginx d origine" '[[ $(curl -s -o /tmp/e2e/g1.out -w "%{http_code}" --resolve panne1.test.lan:80:127.0.0.1 http://panne1.test.lan/) == 502 ]] && ! cmp -s /tmp/e2e/glob.html /tmp/e2e/g1.out'
+api DELETE /api/proxy-hosts/$E1 >/dev/null; api DELETE /api/proxy-hosts/$E2 >/dev/null; api DELETE /api/proxy-hosts/$E3 >/dev/null
+
 echo "== Tags et actions groupées"
 G1=$(api POST /api/proxy-hosts '{"domains":"g1.test.lan","forwardHost":"127.0.0.1","forwardPort":9000}' | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
 G2=$(api POST /api/proxy-hosts '{"domains":"g2.test.lan","forwardHost":"127.0.0.1","forwardPort":9000}' | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
@@ -674,6 +692,30 @@ check "groupé : réactivés et liste d accès appliquée" '[[ $(api GET /api/pr
 check "groupé : lecture seule refusée, audit enregistré" '[[ $(curl -s -o /dev/null -w "%{http_code}" -b $JV -H "content-type: application/json" -d "{\"ids\":[$G1],\"action\":\"delete\"}" $ADMIN/api/proxy-hosts/bulk) == 40[13] ]] && [[ $(api GET /api/audit) == *"hôtes proxy (2) : tag « lot » ajouté"* ]]'
 api POST /api/proxy-hosts/bulk "{\"ids\":[$G1,$G2],\"action\":\"delete\"}" >/dev/null
 check "groupé : suppression" '[[ $(api GET /api/proxy-hosts) != *g1.test.lan* && $(api GET /api/proxy-hosts) != *g2.test.lan* ]]'
+
+echo "== Notifications par webhook"
+rm -f /tmp/e2e/hook-*.log
+HK="http://127.0.0.1:9000/hook"
+check "webhooks : réservés aux administrateurs" '[[ $(curl -s -o /dev/null -w "%{http_code}" -b $JM $ADMIN/api/notify) == 403 ]]'
+check "webhook : adresse invalide et aucun événement refusés" '[[ $(api POST /api/notify/webhooks "{\"name\":\"x\",\"format\":\"json\",\"url\":\"ftp://x\",\"events\":[\"lockdown.on\"]}") == *"Adresse du webhook invalide"* && $(api POST /api/notify/webhooks "{\"name\":\"x\",\"format\":\"json\",\"url\":\"$HK/x\",\"events\":[]}") == *"au moins un événement"* ]]'
+WJ=$(api POST /api/notify/webhooks "{\"name\":\"HA\",\"format\":\"json\",\"url\":\"$HK/json/rpm-secret-token-123456\",\"secret\":\"s3cr3t\",\"events\":[\"lockdown.on\",\"audit.all\"]}")
+WJID=$(echo "$WJ" | grep -o '"id":"[a-f0-9]*"' | cut -d'"' -f4)
+api POST /api/notify/webhooks "{\"name\":\"Discord\",\"format\":\"discord\",\"url\":\"$HK/discord\",\"events\":[\"lockdown.off\"]}" >/dev/null
+api POST /api/notify/webhooks "{\"name\":\"ntfy\",\"format\":\"ntfy\",\"url\":\"$HK/ntfy\",\"events\":[\"lockdown.on\"]}" >/dev/null
+WP=$(api POST /api/notify/webhooks "{\"name\":\"Panne\",\"format\":\"slack\",\"url\":\"$HK/panne\",\"events\":[\"lockdown.on\"]}" | grep -o '"id":"[a-f0-9]*"' | cut -d'"' -f4)
+check "webhook : adresse masquée, secret jamais renvoyé, absent de /api/settings" '[[ $WJ == *"rpm-…"* && $WJ != *"s3cr3t"* && $WJ != *"secret-token-123456"* && $WJ == *"\"hasSecret\":true"* ]] && [[ $(api GET /api/settings) != *"hook/json"* && $(api GET /api/notify) != *"s3cr3t"* ]]'
+check "webhook : essai envoyé, signature HMAC valide" '[[ $(api POST /api/notify/webhooks/$WJID/test) == *"\"ok\":true"* ]] && node -e "const l=require(\"fs\").readFileSync(\"/tmp/e2e/hook-json.log\",\"utf8\").trim().split(\"\n\").map(JSON.parse);const t=l.find(x=>JSON.parse(x.body).event===\"test\");const c=require(\"crypto\");process.exit(t&&t.headers[\"x-rpm-signature\"]===\"sha256=\"+c.createHmac(\"sha256\",\"s3cr3t\").update(t.body).digest(\"hex\")?0:1)"'
+api POST /api/lockdown '{"active":true,"minutes":60}' >/dev/null; api POST /api/lockdown '{"active":false}' >/dev/null; sleep 1
+check "événement choisi envoyé (JSON) : mode urgence activé" 'grep -q "\"event\\\\\":\\\\\"lockdown.on\\\\\"" /tmp/e2e/hook-json.log || node -e "process.exit(require(\"fs\").readFileSync(\"/tmp/e2e/hook-json.log\",\"utf8\").trim().split(\"\n\").some(x=>JSON.parse(JSON.parse(x).body).event===\"lockdown.on\")?0:1)"'
+check "événement non choisi non envoyé (lockdown.off absent du webhook JSON)" 'node -e "process.exit(require(\"fs\").readFileSync(\"/tmp/e2e/hook-json.log\",\"utf8\").trim().split(\"\n\").some(x=>JSON.parse(JSON.parse(x).body).event===\"lockdown.off\")?1:0)"'
+check "format Discord (embeds) et ntfy (titre, priorité 5, texte brut)" 'grep -q "embeds" /tmp/e2e/hook-discord.log && grep -q "Mode urgence d" /tmp/e2e/hook-discord.log && grep -q "priority=5" /tmp/e2e/hook-ntfy.log && grep -q "title=RPM" /tmp/e2e/hook-ntfy.log && grep -q "text/plain" /tmp/e2e/hook-ntfy.log'
+check "toute action du journal d audit (audit.all)" 'grep -qi "mode urgence d" /tmp/e2e/hook-json.log'
+check "échec d envoi signalé (réponse 500)" '[[ $(api GET /api/notify) == *"\"name\":\"Panne\""*"\"ok\":false"*"réponse 500"* ]]'
+api PUT /api/notify/webhooks/$WJID '{"enabled":false}' >/dev/null; : > /tmp/e2e/hook-json.log
+api POST /api/lockdown '{"active":true,"minutes":60}' >/dev/null; api POST /api/lockdown '{"active":false}' >/dev/null; sleep 1
+check "webhook désactivé : plus rien envoyé ; modification sans adresse garde l adresse" '[[ ! -s /tmp/e2e/hook-json.log ]] && [[ $(api GET /api/notify) == *"hook/json/rpm-…"* ]]'
+api DELETE /api/notify/webhooks/$WP >/dev/null
+check "webhook supprimé, audit" '[[ $(api GET /api/notify) != *"Panne"* && $(api GET /api/audit) == *"notification : webhook supprimé"* ]]'
 
 echo "== Mode urgence"
 check "urgence : réservé aux administrateurs" '[[ $(curl -s -o /dev/null -w "%{http_code}" -b $JM -H "content-type: application/json" -d "{\"active\":true}" $ADMIN/api/lockdown) == 403 ]]'
@@ -733,6 +775,8 @@ check "navigateurs, systèmes et appareils classés" '[[ $(stb "[]" "[j.browsers
 check "filtres navigateur (Firefox) et appareil (Téléphone → iOS)" '{ [[ $(stb "[{\"field\":\"browser\",\"op\":\"eq\",\"value\":\"Firefox\"}]" "j.totals.requests") == 3 ]]; } && { [[ $(stb "[{\"field\":\"device\",\"op\":\"eq\",\"value\":\"Téléphone\"}]" "j.oses.map(o=>o.name).join()") == iOS ]]; }'
 check "taux de cache par hôte" '[[ $(stb "[]" "(j.hosts.find(h=>h.label===\"cache.test.lan\")||{}).cacheHit>=1") == true ]]'
 check "en direct : dernière minute, accessible en lecture seule" '{ [[ $(api GET /api/live | node -e "let s=\"\";process.stdin.on(\"data\",d=>s+=d).on(\"end\",()=>{const j=JSON.parse(s);console.log(j.requests1m>=4 && j.perSecond.length===120 && j.recent.some(r=>r.browser===\"Firefox\" && r.host===\"open.test.lan\"))})") == true ]]; } && { [[ $(as $JM GET /api/live) == 200 ]]; }'
+curl -s -o /dev/null $R http://open.test.lan/api/live; curl -s -o /dev/null $R "http://open.test.lan/api/live?x=1"; curl -s -o /dev/null $R http://open.test.lan/api/lives; sleep 2.5
+check "en direct : rafraîchissement /api/live masqué, autres chemins montrés" '[[ $(api GET /api/live | node -e "let s=\"\";process.stdin.on(\"data\",d=>s+=d).on(\"end\",()=>{const r=JSON.parse(s).recent;console.log(r.some(x=>x.path===\"/api/lives\") && !r.some(x=>/^\\/api\\/live(\\?|$)/.test(x.path)))})") == true ]]'
 
 echo "== Redémarrage : persistance"
 pkill -f 'node src/index.js'; sleep 0.5
