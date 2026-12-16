@@ -1405,6 +1405,13 @@ export function buildAdmin() {
     audit(req, 'notification : webhook supprimé', w.name);
     return { ok: true };
   });
+  // Essai du formulaire avant enregistrement : adresse et secret saisis (vides = ceux du webhook modifié)
+  app.post('/api/notify/test', async (req) => {
+    const b = req.body || {};
+    const old = b.id ? findHook(b.id) : null;
+    const w = hookInput({ ...b, name: b.name || 'essai', events: ['lockdown.on'] }, old);
+    return notify.test({ ...w, id: null });
+  });
   app.post('/api/notify/webhooks/:id/test', async (req) => {
     const w = findHook(req.params.id);
     const r = await notify.test(w);

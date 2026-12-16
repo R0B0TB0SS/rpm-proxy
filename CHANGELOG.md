@@ -1,5 +1,10 @@
 # Nouveautés de RPM
 
+## 0.7.12
+- Notifications : bouton « Tester » aussi dans le formulaire d'un webhook, pour essayer l'adresse avant de l'enregistrer
+- Mises à jour : les petites versions avec une lettre (0.7.12b) sont acceptées et proposées, dans l'ordre 0.7.12 < 0.7.12a < 0.7.12b < 0.7.13
+- Défi anti-robots : en cas de refus par nginx, le message indique le code HTTP (« Erreur 403 ») pour faciliter le diagnostic
+
 ## 0.7.11 — Corrections de l'affichage mobile
 - Tableaux en cartes : libellé à gauche, contenu empilé à droite ; les badges (raison des blocages CrowdSec…) et les valeurs (hôte ciblé…) ne sont plus coupés
 - Paramètres : la première rubrique n'est plus rognée à gauche

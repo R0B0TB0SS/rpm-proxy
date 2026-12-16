@@ -81,8 +81,11 @@ async function deliver(w, n, attempt = 1) {
   } catch (e) {
     result = { ok: false, error: e.name === 'TimeoutError' ? 'pas de réponse (10 s)' : e.cause?.code || e.message };
   }
-  statusOf()[w.id] = { at: new Date().toISOString(), event: n.event, ...result };
-  store.save();
+  // Essai d'une configuration pas encore enregistrée : aucun état gardé
+  if (w.id) {
+    statusOf()[w.id] = { at: new Date().toISOString(), event: n.event, ...result };
+    store.save();
+  }
   // Une seule nouvelle tentative, 30 s plus tard
   if (!result.ok && attempt === 1 && !n.test) setTimeout(() => deliver(w, n, 2), 30e3).unref();
   return result;

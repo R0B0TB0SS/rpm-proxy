@@ -9,7 +9,7 @@
 // Dépôt privé : un jeton GitHub en lecture seule (fine-grained, « Contents : Read-only » sur le dépôt)
 // est nécessaire. Il est gardé dans db.json (600) et n'est jamais renvoyé au navigateur.
 import { store } from './store.js';
-import { cmpVersion } from '../deploy/updater.mjs';
+import { cmpVersion, VERSION_RE } from '../deploy/updater.mjs';
 import * as notify from './notify.js';
 
 export const DEFAULT_REPO = 'R0B0TB0SS/rpm-proxy';
@@ -61,7 +61,7 @@ export async function check() {
       if (!res.ok) throw new Error(explain(res.status, !!token));
       const r = await res.json();
       const version = String(r.tag_name || '').replace(/^v/i, '');
-      if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`Étiquette de release inattendue : ${String(r.tag_name).slice(0, 40)}`);
+      if (!VERSION_RE.test(version)) throw new Error(`Étiquette de release inattendue : ${String(r.tag_name).slice(0, 40)}`);
       const asset = (r.assets || []).find((a) => a.name === `rpm-proxy-${version}.tar.gz`);
       state = {
         checkedAt: new Date().toISOString(),

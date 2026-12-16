@@ -162,10 +162,22 @@ function buildManifestSafe(root) {
 function currentVersion() {
   return readJson(path.join(P.app, 'package.json'), {}).version || null;
 }
+// Numéro de version : X.Y.Z, suivi éventuellement d'une lettre pour une petite mise à jour (0.7.11b)
+export const VERSION_RE = /^\d+\.\d+\.\d+[a-z]?$/;
+// Ordre : 0.7.11 < 0.7.11a < 0.7.11b < 0.7.12
 export function cmpVersion(a, b) {
-  const pa = String(a).split(/[.-]/).map((x) => parseInt(x, 10) || 0);
-  const pb = String(b).split(/[.-]/).map((x) => parseInt(x, 10) || 0);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+  const parse = (v) => String(v).split(/[.-]/).map((x) => {
+    const m = /^(\d*)([a-z]*)/i.exec(x);
+    return [parseInt(m[1], 10) || 0, m[2].toLowerCase()];
+  });
+  const pa = parse(a);
+  const pb = parse(b);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const [na, sa] = pa[i] || [0, ''];
+    const [nb, sb] = pb[i] || [0, ''];
+    if (na !== nb) return na - nb;
+    if (sa !== sb) return sa.length !== sb.length ? sa.length - sb.length : (sa < sb ? -1 : 1);
+  }
   return 0;
 }
 // Sections du CHANGELOG plus récentes que la version installée
@@ -173,7 +185,7 @@ function changelogSince(text, from) {
   const out = [];
   let cur = null;
   for (const line of String(text || '').split('\n')) {
-    const m = /^##\s+\[?(\d+\.\d+\.\d+)\]?(.*)$/.exec(line);
+    const m = /^##\s+\[?(\d+\.\d+\.\d+[a-z]?)\]?(.*)$/.exec(line);
     if (m) {
       cur = from && cmpVersion(m[1], from) <= 0 ? null : { version: m[1], title: m[2].replace(/^\s*[—–-]\s*/, '').trim(), lines: [] };
       if (cur) out.push(cur);

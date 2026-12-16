@@ -1,5 +1,5 @@
 // Interface RPM — mise en page calquée sur Nginx Proxy Manager 2.17 (Tabler), pilotée par Alpine.js
-const VERSION = '0.7.11';
+const VERSION = '0.7.12';
 
 const blank = {
   proxy: () => ({ domains: [], forwardScheme: 'http', forwardHost: '', forwardPort: 80, certificateId: '', accessListId: '', sslForced: false, http2: false, hsts: false, hstsSubdomains: false, websockets: false, blockExploits: false, cachingEnabled: false, advancedConfig: '', locations: [], enabled: true, geo: { mode: 'off', countries: [] }, forwardAuth: { enabled: false, provider: 'authentik', url: '', excludePaths: [] } }),
@@ -640,6 +640,20 @@ window.rpmApp = () => ({
       this.hookForm = null;
       this.notifyState = await this.api('GET', '/api/notify');
       this.toast('Webhook enregistré');
+    } catch (e) {
+      this.toast(e.message, true);
+    }
+    this.busy = false;
+  },
+  async testHookForm() {
+    const f = this.hookForm;
+    const body = { id: f.id, name: f.name, format: f.format };
+    if (f.url) body.url = f.url;
+    if (f.secret) body.secret = f.secret;
+    this.busy = true;
+    try {
+      const r = await this.api('POST', '/api/notify/test', body);
+      this.toast(r.ok ? 'Notification d\'essai envoyée' : `Échec : ${r.error}`, !r.ok);
     } catch (e) {
       this.toast(e.message, true);
     }
