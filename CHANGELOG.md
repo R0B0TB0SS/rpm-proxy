@@ -1,5 +1,8 @@
 # Nouveautés de RPM
 
+## 0.7.14b
+- Panel en anglais : le message « Adresse invalide » (adresse refusée par la protection ajoutée en 0.7.13) est maintenant traduit
+
 ## 0.7.14a
 - Pare-feu applicatif : en 0.7.14, les alertes d'un hôte protégé par le pare-feu n'indiquaient plus les règles déclenchées (journal vide), car la page d'erreur de RPM relançait l'analyse de ModSecurity. Les hôtes dont le pare-feu est actif (blocage ou surveillance) gardent donc les pages d'erreur de nginx ; les attaques restaient bloquées dans tous les cas
 

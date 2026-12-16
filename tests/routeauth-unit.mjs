@@ -43,6 +43,9 @@ try {
   }
   assert.equal(users(), n, 'aucun compte créé sans connexion');
   assert.equal(await call('GET', '/%61pi/settings'), 400);
+  // Message du refus traduit dans le panel en anglais
+  assert.equal((await app.inject({ method: 'GET', url: '/%61pi/users' })).json().error, 'Adresse invalide');
+  assert.equal(JSON.parse(fs.readFileSync(new URL('../tools/i18n/en.json', import.meta.url), 'utf8')).dict['Adresse invalide'], 'Invalid address');
   // Paramètres après « ? » : toujours acceptés
   assert.equal(await call('GET', '/api/geo/lookup?ip=203.0.113.7%20', { s: ADMIN }), 200);
   // Routes publiques inchangées
