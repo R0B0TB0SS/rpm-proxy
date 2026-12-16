@@ -1,5 +1,10 @@
 # Nouveautés de RPM
 
+## 0.7.11 — Corrections de l'affichage mobile
+- Tableaux en cartes : libellé à gauche, contenu empilé à droite ; les badges (raison des blocages CrowdSec…) et les valeurs (hôte ciblé…) ne sont plus coupés
+- Paramètres : la première rubrique n'est plus rognée à gauche
+- Hôtes proxy : filtre par tag sur sa propre ligne, la recherche garde sa largeur
+
 ## 0.7.10 — Notifications par webhook, page d'erreur globale
 - Paramètres → **Notifications** : jusqu'à 10 webhooks (JSON pour Home Assistant / n8n, Discord, ntfy, Gotify, Slack / Mattermost)
 - Pour chaque webhook, choix des événements : mode urgence, certificat inconnu (CT), jeton refusé, échecs de connexion, connexion d'un admin, blocages CrowdSec, échec ou expiration d'un certificat, renouvellement, nouvelle version, résultat d'une mise à jour, configuration nginx refusée, ou tout le journal d'audit

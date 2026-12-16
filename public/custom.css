@@ -709,3 +709,25 @@ tr.row-selected > td { background: color-mix(in srgb, var(--rpm-accent) 6%, tran
 .form-check.form-switch .form-check-input { float: none; margin: 0; flex-shrink: 0; }
 .form-check.form-switch .form-check-label { padding-top: .1rem; }
 .form-check.form-switch.m-0 { display: inline-flex; }
+@media (max-width: 767.98px) {
+  /* Cartes des tableaux : libellé à gauche, contenu empilé à droite sur toute la largeur restante.
+     Une cellule à plusieurs éléments (badge + détail…) ne les met plus côte à côte, rien n'est coupé. */
+  .card-table .table tbody td[data-label]:not([data-label=""]):not(.td-primary):not(.td-actions):not(.td-avatar) {
+    display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); column-gap: .6rem; row-gap: .25rem; align-items: baseline; max-width: none !important;
+  }
+  .card-table .table tbody td[data-label]:not([data-label=""]):not(.td-primary):not(.td-actions):not(.td-avatar)::before { grid-column: 1; grid-row: 1; }
+  .card-table .table tbody td[data-label]:not([data-label=""]):not(.td-primary):not(.td-actions):not(.td-avatar) > * { grid-column: 2; min-width: 0; max-width: 100%; }
+  /* Badges : largeur du texte, jamais rognés au centre ; retour à la ligne si trop longs */
+  /* Éléments en ligne (pastilles d'état, liens, boutons) : largeur de leur contenu, pas étirés */
+  .card-table .table tbody td[data-label] > :is(span, a, button, code, i, small) { justify-self: start; }
+  /* Hôtes proxy : filtre par tag sur sa propre ligne, la recherche garde sa largeur */
+  .card-header .btn-list:has(select[title="Filtrer par tag"]) { flex-wrap: wrap !important; }
+  .card-header .btn-list > :is(select, .rpm-select):has(> select[title="Filtrer par tag"]),
+  .card-header .btn-list > select[title="Filtrer par tag"] { order: 5; flex: 1 1 100% !important; width: 100% !important; display: block !important; }
+  .card-header .btn-list > .rpm-select:has(> select[title="Filtrer par tag"]) .rpm-select-btn { width: 100%; }
+  .card-header .btn-list:has(select[title="Filtrer par tag"]) > .input-group { flex: 1 1 6rem !important; min-width: 0; }
+  .card-table .table tbody td .badge { justify-self: start; max-width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+  .card-table .table tbody td.text-truncate { white-space: normal; overflow: visible; }
+  /* Rubriques des Paramètres : pas de marge négative héritée de Tabler, la 1re pastille n'est plus rognée */
+  .card .col-md-3 .list-group.list-group-transparent { margin: 0; padding: .1rem .1rem; scroll-padding-inline: .5rem; }
+}
