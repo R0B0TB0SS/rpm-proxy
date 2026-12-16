@@ -600,6 +600,13 @@ function originOf(req) {
   return `${req.protocol}://${req.host}`.toLowerCase();
 }
 
+// Chemin servant aux contrôles d'accès : le motif de la route trouvée par le routeur (ex. /api/users/:id),
+// jamais l'adresse brute. Le routeur décode les %XX avant de choisir la route : sur l'adresse brute,
+// « /%61pi/users » échappait au contrôle de session tout en atteignant /api/users.
+const routePath = (req) => req.routeOptions?.url || '';
+// Chemin brut sans les paramètres (?…)
+const rawPath = (req) => String(req.raw?.url ?? req.url).split('?')[0];
+
 // ---------------------------------------------------------------------------
 export function buildAdmin() {
   const app = Fastify({ logger: false, trustProxy: (addr) => isTrustedHop(addr), bodyLimit: 1024 * 1024 });
@@ -625,19 +632,25 @@ export function buildAdmin() {
     reply.code(status).send({ error: err.message || 'Erreur' });
   });
 
+  // Chemin encodé (%XX) refusé : le panel n'en utilise jamais, et le routeur le décoderait
+  // (« /%61pi/… » = « /api/… »). Les paramètres après « ? » restent libres.
+  app.addHook('onRequest', async (req) => {
+    if (rawPath(req).includes('%')) throw httpError(400, 'Adresse invalide');
+  });
+
   // En-têtes de sécurité sur toutes les réponses du panel
   app.addHook('onSend', async (req, reply) => {
     // Pages publiques des hôtes (défi, liens d'accès) : elles posent leur propre politique
-    if (req.url.startsWith('/__rpm/')) return;
+    if (routePath(req).startsWith('/__rpm/')) return;
     reply.header('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://gravatar.com https://www.gravatar.com; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'");
     reply.header('X-Frame-Options', 'DENY');
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'no-referrer');
     reply.header('Cross-Origin-Opener-Policy', 'same-origin');
     reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-    if (req.url.startsWith('/api/')) reply.header('Cache-Control', 'no-store');
+    const file = rawPath(req);
+    if (file.startsWith('/api/') || routePath(req).startsWith('/api/')) reply.header('Cache-Control', 'no-store');
     // Application installable : manifeste, service worker et page toujours relus (mises à jour de RPM)
-    const file = req.url.split('?')[0];
     if (file === '/manifest.webmanifest') reply.header('content-type', 'application/manifest+json; charset=utf-8');
     if (file === '/sw.js' || file === '/manifest.webmanifest' || file === '/' || file === '/index.html') reply.header('Cache-Control', 'no-cache');
   });
@@ -651,16 +664,18 @@ export function buildAdmin() {
 
   // Anti-CSRF : toute requête qui modifie quelque chose doit venir du panel lui-même
   app.addHook('onRequest', async (req) => {
-    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method) || !req.url.startsWith('/api/')) return;
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method) || !(routePath(req).startsWith('/api/') || rawPath(req).startsWith('/api/'))) return;
     const origin = req.headers.origin;
     const site = req.headers['sec-fetch-site'];
     if (site && !['same-origin', 'none'].includes(site)) throw httpError(403, 'Requête inter-sites refusée');
     if (origin && origin.toLowerCase() !== originOf(req)) throw httpError(403, 'Origine de la requête refusée');
   });
 
-  // Toute requête /api/* (hors /api/auth/*) exige une session ou un jeton d'API, puis le rôle adéquat
+  // Toute requête /api/* (hors /api/auth/*) exige une session ou un jeton d'API, puis le rôle adéquat.
+  // Décision prise sur la route réellement atteinte (voir routePath), pas sur l'adresse envoyée.
   app.addHook('preHandler', async (req) => {
-    if (!req.url.startsWith('/api/') || req.url.startsWith('/api/auth/')) return;
+    const pathname = routePath(req);
+    if (!pathname.startsWith('/api/') || pathname.startsWith('/api/auth/')) return;
     let u = currentUser(req);
     if (!u && tokenFromRequest(req)) {
       const r = userFromToken(req);
@@ -672,7 +687,6 @@ export function buildAdmin() {
     if (!u) throw httpError(401, 'Session expirée, reconnectez-vous.');
     req.user = u;
     req.role = effectiveRole(u, req.token);
-    const pathname = req.url.split('?')[0];
     if (!req.token && mfaSetupPending(req, u) && !MFA_SETUP_ALLOWED.some((r) => r.test(pathname))) {
       throw httpError(403, 'Activez d\'abord la double authentification (obligatoire pour votre compte).');
     }

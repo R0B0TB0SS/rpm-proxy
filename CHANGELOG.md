@@ -1,5 +1,10 @@
 # Nouveautés de RPM
 
+## 0.7.13 — Correctif de sécurité (important)
+- Panel : une adresse encodée (« /%61pi/… » au lieu de « /api/… ») échappait au contrôle de connexion. Quiconque atteignait le port du panel pouvait ainsi créer un compte administrateur sans se connecter. Un gestionnaire ou un jeton d'API pouvait de même dépasser ses droits (« /api/%75sers »). Toutes les versions précédentes sont concernées : mettez à jour sans attendre
+- Les droits sont désormais vérifiés sur la route réellement atteinte, et toute adresse de l'API contenant « % » est refusée (erreur 400)
+- Après la mise à jour, vérifiez dans Administrateurs et dans le journal d'audit qu'aucun compte ni jeton inconnu n'a été créé
+
 ## 0.7.12
 - Notifications : bouton « Tester » aussi dans le formulaire d'un webhook, pour essayer l'adresse avant de l'enregistrer
 - Mises à jour : les petites versions avec une lettre (0.7.12b) sont acceptées et proposées, dans l'ordre 0.7.12 < 0.7.12a < 0.7.12b < 0.7.13
