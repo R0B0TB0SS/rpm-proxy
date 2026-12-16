@@ -1,5 +1,10 @@
 # Nouveautés de RPM
 
+## 0.7.14 — Pages d'erreur au thème de RPM
+- Les pages d'erreur blanches de nginx (« 403 Forbidden — nginx »…) sont remplacées par des pages au thème de RPM : 400, 401, 403, 404, 405, 408, 413, 414, 429, 500, 501, 502, 503, 504, en mode clair ou sombre selon l'appareil, texte en français avec rappel en anglais
+- Concerne les erreurs produites par nginx lui-même : refus (liste d'accès, pays, CrowdSec), hôtes 404, serveur par défaut, limitation de débit, service injoignable… Le code d'erreur d'origine est conservé
+- Les erreurs renvoyées par vos services ne sont pas modifiées, et vos pages gardent la priorité : page d'erreur de l'hôte ou page globale, « error_page » de la configuration avancée, refus redirigé vers le site par défaut
+
 ## 0.7.13 — Correctif de sécurité (important)
 - Panel : une adresse encodée (« /%61pi/… » au lieu de « /api/… ») échappait au contrôle de connexion. Quiconque atteignait le port du panel pouvait ainsi créer un compte administrateur sans se connecter. Un gestionnaire ou un jeton d'API pouvait de même dépasser ses droits (« /api/%75sers »). Toutes les versions précédentes sont concernées : mettez à jour sans attendre
 - Les droits sont désormais vérifiés sur la route réellement atteinte, et toute adresse de l'API contenant « % » est refusée (erreur 400)

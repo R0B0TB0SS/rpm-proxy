@@ -16,6 +16,7 @@ import { certFiles } from './certs.js';
 import { helperEnabled, helperCall } from './privileged.js';
 import { checkFiles, defaultRoots } from './nginxguard.js';
 import { edgeConf, edgeServerParts, guardedDeny, guestVar, anyChallenge, challengeCountries } from './edge.js';
+import { RPM_ERROR_CODES, errorPageHtml, errorPageCodesIn, interceptsErrors, rpmErrorLines, locationErrorLines } from './errorpages.js';
 
 const execFileP = promisify(execFile);
 const execP = promisify(exec);
@@ -251,7 +252,8 @@ function serverBlocks({ comment, domains, host, body, logName }) {
   const deny = (v) => (isProxy ? guardedDeny(v, host) : `if (${v}) {\n    set $rpm_block geo;\n    return 403;\n}`);
   const edge = isProxy ? edgeServerParts(host) : { pre: [], locations: [] };
   const rl = isProxy ? [...rateLimitServerLines(host), ...wafServerLines(host)] : [];
-  const acme = [...rl, `include ${D()}/snippets/crowdsec.conf;`, ...(globalGeo ? [deny('$rpm_geodeny_global')] : []), ...(geoVar ? [deny(geoVar)] : []), ...edge.pre, `include ${D()}/snippets/acme.conf;`, ...edge.locations].join('\n');
+  const errs = serverErrorLines(host);
+  const acme = [...rl, ...errs, `include ${D()}/snippets/crowdsec.conf;`, ...(globalGeo ? [deny('$rpm_geodeny_global')] : []), ...(geoVar ? [deny(geoVar)] : []), ...edge.pre, `include ${D()}/snippets/acme.conf;`, ...edge.locations].join('\n');
   const blocks = [`# ${comment}`];
   if (host.certificateId && !ssl) blocks.push('# ATTENTION : certificat introuvable sur le disque, hôte servi en HTTP uniquement');
   if (ssl && host.sslForced) {
@@ -262,6 +264,16 @@ function serverBlocks({ comment, domains, host, body, logName }) {
   }
   return blocks.join('\n') + '\n';
 }
+
+// Pages d'erreur de nginx au thème de RPM (src/errorpages.js), au niveau du serveur : héritées par toutes les
+// locations qui ne définissent pas leurs propres error_page. Les codes que la configuration avancée gère déjà
+// lui restent ; aucune si elle intercepte les erreurs du service (elles seraient sinon remplacées).
+function serverErrorLines(host) {
+  const custom = [host.advancedConfig, ...(host.locations || []).map((l) => l.advancedConfig)].join('\n');
+  if (interceptsErrors(custom)) return [`include ${D()}/snippets/rpm-errors.conf;`];
+  return [...rpmErrorLines(errorPageCodesIn(host.advancedConfig)), `include ${D()}/snippets/rpm-errors.conf;`];
+}
+const rpmErrorLocations = () => ['# Pages d\'erreur de nginx au thème de RPM (générées par RPM) : le code d\'origine est conservé', ...RPM_ERROR_CODES.map((c) => [`location @rpm_e${c} {`, '    default_type text/html;', '    charset utf-8;', `    return 200 '${nginxQuoted(errorPageHtml(c))}';`, '}'].join('\n')), ''].join('\n');
 
 // Directives d'une liste d'accès (IP autorisées/refusées + authentification HTTP)
 function accessListLines(listId, h = null) {
@@ -391,6 +403,7 @@ function proxyLocation(pathSpec, target, host, { extra = '', noAuth = false } = 
   if (target.forwardScheme === 'https') lines.push('    proxy_ssl_server_name on;');
   if (extra.trim()) lines.push(ind(extra.trim()));
   lines.push(`    proxy_pass ${target.forwardScheme}://${target.forwardHost}:${target.forwardPort}${target.forwardPath || ''};`);
+  for (const x of locationErrorLines(lines.join('\n'))) lines.push(`    ${x}`);
   lines.push('}');
   return lines.join('\n');
 }
@@ -421,8 +434,9 @@ function assetsLocation(h) {
     ...hstsHeader(h).map((x) => `    ${x}`),
     `    expires ${cacheCfg(h).minutes}m;`,
     `    proxy_pass ${h.forwardScheme}://${h.forwardHost}:${h.forwardPort};`,
-    '}',
   );
+  for (const x of locationErrorLines(l.join('\n'))) l.push(`    ${x}`);
+  l.push('}');
   return l.join('\n');
 }
 
@@ -829,7 +843,7 @@ function renderDefault() {
   const st = store.settings;
   void st;
   const loc = defaultSiteLines().join('\n    ');
-  const lines = ['# Serveur par défaut', 'server {', ...listen(true, false, true).map((x) => '    ' + x), '    server_name _;', ...logLines('default-host').map((x) => '    ' + x), `    include ${D()}/snippets/crowdsec.conf;`, ...(globalGeoActive() ? ['    if ($rpm_geodeny_global) {', '        set $rpm_block geo;', '        return 403;', '    }'] : []), `    include ${D()}/snippets/acme.conf;`, `    location / {\n        ${loc.replace('\n    ', '\n        ')}\n    }`, '}'];
+  const lines = ['# Serveur par défaut', 'server {', ...listen(true, false, true).map((x) => '    ' + x), '    server_name _;', ...logLines('default-host').map((x) => '    ' + x), ...rpmErrorLines().map((x) => '    ' + x), `    include ${D()}/snippets/rpm-errors.conf;`, `    include ${D()}/snippets/crowdsec.conf;`, ...(globalGeoActive() ? ['    if ($rpm_geodeny_global) {', '        set $rpm_block geo;', '        return 403;', '    }'] : []), `    include ${D()}/snippets/acme.conf;`, `    location / {\n        ${loc.replace('\n    ', '\n        ')}\n    }`, '}'];
   lines.push('server {', ...listen(false, true, true).map((x) => '    ' + x), '    server_name _;', '    ssl_reject_handshake on;', '}');
   return lines.join('\n') + '\n';
 }
@@ -881,6 +895,7 @@ server {
   files['crowdsec/stream-deny.conf'] = ['# Clients bloqués par CrowdSec et listes communautaires (généré par RPM)', ...banned.map((ip) => `deny ${ip};`), ...(listed.length ? exempt.map((c) => `allow ${c};`) : []), ...listed.map((c) => `deny ${c};`), ''].join('\n');
   // $rpm_block : cause d'un refus, écrite dans le journal (vide = requête non bloquée)
   // Page d'erreur globale (Paramètres), incluse par les hôtes qui l'utilisent
+  files['snippets/rpm-errors.conf'] = rpmErrorLocations();
   files['snippets/error-page.conf'] = pageOn(globalErrorPage()) ? errorLocation('@rpm_err_global', globalErrorPage()) + '\n' : '# Page d\'erreur globale désactivée\n';
   files['snippets/crowdsec.conf'] = 'set $rpm_block "";\nif ($rpm_deny) {\n    set $rpm_block $rpm_deny;\n    return 403;\n}\n'
     // Mode urgence : connexion fermée pour tout ce qui ne vient pas du réseau local (sauf validations Let's Encrypt)
