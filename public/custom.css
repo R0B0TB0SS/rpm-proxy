@@ -731,3 +731,6 @@ tr.row-selected > td { background: color-mix(in srgb, var(--rpm-accent) 6%, tran
   /* Rubriques des Paramètres : pas de marge négative héritée de Tabler, la 1re pastille n'est plus rognée */
   .card .col-md-3 .list-group.list-group-transparent { margin: 0; padding: .1rem .1rem; scroll-padding-inline: .5rem; }
 }
+/* Pastilles d'état (« En ligne », « Actif »…) : à la taille de leur texte, comme les badges */
+.status { height: auto; min-height: 0; padding: .2rem .6rem; font-size: .75rem; line-height: 1.35; gap: .4rem; }
+.status .status-dot { width: .45rem; height: .45rem; }

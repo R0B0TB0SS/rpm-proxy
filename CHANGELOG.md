@@ -4,6 +4,7 @@
 - Tableaux en cartes : libellé à gauche, contenu empilé à droite ; les badges (raison des blocages CrowdSec…) et les valeurs (hôte ciblé…) ne sont plus coupés
 - Paramètres : la première rubrique n'est plus rognée à gauche
 - Hôtes proxy : filtre par tag sur sa propre ligne, la recherche garde sa largeur
+- Pastilles d'état (« En ligne », « Actif ») à la taille de leur texte, comme les badges
 
 ## 0.7.10 — Notifications par webhook, page d'erreur globale
 - Paramètres → **Notifications** : jusqu'à 10 webhooks (JSON pour Home Assistant / n8n, Discord, ntfy, Gotify, Slack / Mattermost)
