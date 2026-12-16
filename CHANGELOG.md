@@ -1,5 +1,8 @@
 # Nouveautés de RPM
 
+## 0.7.14a
+- Pare-feu applicatif : en 0.7.14, les alertes d'un hôte protégé par le pare-feu n'indiquaient plus les règles déclenchées (journal vide), car la page d'erreur de RPM relançait l'analyse de ModSecurity. Les hôtes dont le pare-feu est actif (blocage ou surveillance) gardent donc les pages d'erreur de nginx ; les attaques restaient bloquées dans tous les cas
+
 ## 0.7.14 — Pages d'erreur au thème de RPM
 - Les pages d'erreur blanches de nginx (« 403 Forbidden — nginx »…) sont remplacées par des pages au thème de RPM : 400, 401, 403, 404, 405, 408, 413, 414, 429, 500, 501, 502, 503, 504, en mode clair ou sombre selon l'appareil, texte en français avec rappel en anglais
 - Concerne les erreurs produites par nginx lui-même : refus (liste d'accès, pays, CrowdSec), hôtes 404, serveur par défaut, limitation de débit, service injoignable… Le code d'erreur d'origine est conservé

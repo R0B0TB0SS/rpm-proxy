@@ -252,7 +252,7 @@ function serverBlocks({ comment, domains, host, body, logName }) {
   const deny = (v) => (isProxy ? guardedDeny(v, host) : `if (${v}) {\n    set $rpm_block geo;\n    return 403;\n}`);
   const edge = isProxy ? edgeServerParts(host) : { pre: [], locations: [] };
   const rl = isProxy ? [...rateLimitServerLines(host), ...wafServerLines(host)] : [];
-  const errs = serverErrorLines(host);
+  const errs = serverErrorLines(host, isProxy && !!wafCfg(host).mode);
   const acme = [...rl, ...errs, `include ${D()}/snippets/crowdsec.conf;`, ...(globalGeo ? [deny('$rpm_geodeny_global')] : []), ...(geoVar ? [deny(geoVar)] : []), ...edge.pre, `include ${D()}/snippets/acme.conf;`, ...edge.locations].join('\n');
   const blocks = [`# ${comment}`];
   if (host.certificateId && !ssl) blocks.push('# ATTENTION : certificat introuvable sur le disque, hôte servi en HTTP uniquement');
@@ -268,7 +268,10 @@ function serverBlocks({ comment, domains, host, body, logName }) {
 // Pages d'erreur de nginx au thème de RPM (src/errorpages.js), au niveau du serveur : héritées par toutes les
 // locations qui ne définissent pas leurs propres error_page. Les codes que la configuration avancée gère déjà
 // lui restent ; aucune si elle intercepte les erreurs du service (elles seraient sinon remplacées).
-function serverErrorLines(host) {
+function serverErrorLines(host, waf = false) {
+  // Pare-feu applicatif actif : la redirection d'error_page recrée la transaction ModSecurity, et l'alerte
+  // perdrait les règles déclenchées (journal du WAF vide). Ces hôtes gardent les pages de nginx.
+  if (waf) return [`include ${D()}/snippets/rpm-errors.conf;`];
   const custom = [host.advancedConfig, ...(host.locations || []).map((l) => l.advancedConfig)].join('\n');
   if (interceptsErrors(custom)) return [`include ${D()}/snippets/rpm-errors.conf;`];
   return [...rpmErrorLines(errorPageCodesIn(host.advancedConfig)), `include ${D()}/snippets/rpm-errors.conf;`];
@@ -403,7 +406,7 @@ function proxyLocation(pathSpec, target, host, { extra = '', noAuth = false } = 
   if (target.forwardScheme === 'https') lines.push('    proxy_ssl_server_name on;');
   if (extra.trim()) lines.push(ind(extra.trim()));
   lines.push(`    proxy_pass ${target.forwardScheme}://${target.forwardHost}:${target.forwardPort}${target.forwardPath || ''};`);
-  for (const x of locationErrorLines(lines.join('\n'))) lines.push(`    ${x}`);
+  if (!wafCfg(host).mode) for (const x of locationErrorLines(lines.join('\n'))) lines.push(`    ${x}`);
   lines.push('}');
   return lines.join('\n');
 }
@@ -435,7 +438,7 @@ function assetsLocation(h) {
     `    expires ${cacheCfg(h).minutes}m;`,
     `    proxy_pass ${h.forwardScheme}://${h.forwardHost}:${h.forwardPort};`,
   );
-  for (const x of locationErrorLines(l.join('\n'))) l.push(`    ${x}`);
+  if (!wafCfg(h).mode) for (const x of locationErrorLines(l.join('\n'))) l.push(`    ${x}`);
   l.push('}');
   return l.join('\n');
 }

@@ -7,11 +7,18 @@ import path from 'node:path';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rpm-errpages-'));
 process.env.RPM_DATA_DIR = dir;
+// nginx simulé avec ModSecurity (pare-feu applicatif disponible)
+fs.mkdirSync(path.join(dir, 'etc-nginx', 'modules-enabled'), { recursive: true });
+fs.writeFileSync(path.join(dir, 'etc-nginx', 'modules-enabled', '50-mod-http-modsecurity.conf'), '');
+fs.writeFileSync(path.join(dir, 'crs.conf'), '');
+process.env.RPM_NGINX_CONF = path.join(dir, 'etc-nginx', 'nginx.conf');
+process.env.RPM_WAF_BASE = path.join(dir, 'crs.conf');
 const { store } = await import('../src/store.js');
-const { renderAll } = await import('../src/nginx.js');
+const { renderAll, detectNginx, nginxCaps } = await import('../src/nginx.js');
 const { RPM_ERROR_CODES, errorPageHtml, errorPageCodesIn, interceptsErrors } = await import('../src/errorpages.js');
 const { checkFiles, parse } = await import('../src/nginxguard.js');
 store.load();
+await detectNginx();
 
 let ok = 0;
 let ko = 0;
@@ -31,6 +38,8 @@ store.data.proxyHosts.push(
   host(5, { accessListId: 50 }),
   host(6, { forwardAuth: { enabled: true, provider: 'authelia', url: 'http://192.168.1.10:9091', excludePaths: [] } }),
   host(7, { cache: { mode: 'static', minutes: 30, exclude: [] }, errorPage: { enabled: true, html: '<p>panne</p>', codes: [502] } }),
+  host(9, { waf: { mode: 'block', excludeRules: [], excludePaths: [] }, accessListId: 50 }),
+  host(10, { waf: { mode: 'detect', excludeRules: [], excludePaths: [] } }),
   host(8, { locations: [{ path: '/api', forwardScheme: 'http', forwardHost: '127.0.0.1', forwardPort: 9001, forwardPath: '', advancedConfig: 'error_page 418 =200 /teapot;' }] }),
 );
 store.data.deadHosts.push({ id: 20, domains: ['mort.test.lan'], enabled: true });
@@ -77,6 +86,12 @@ const l7 = srv(7).slice(srv(7).indexOf('location ~* \\.(css'));
 check('cache des ressources + page de l\'hôte : aucune page de RPM dans la location des ressources', l7.includes('@rpm_err_h7') && !/@rpm_e\d/.test(l7.slice(0, l7.indexOf('\n    }'))));
 const l8 = locBlock(srv(8), '/api');
 check('location personnalisée avec son error_page : ses codes lui restent, les autres à RPM', l8.includes('error_page 418 =200 /teapot;') && l8.includes('error_page 403 @rpm_e403;'));
+
+// Pare-feu applicatif : la redirection d'error_page ferait perdre les règles déclenchées dans son journal
+check('pare-feu applicatif disponible (simulé)', nginxCaps().waf === true);
+check('hôte avec pare-feu en blocage : aucune page de RPM (serveur ni location), son refus @rpm_denied conservé', serverCodes(srv(9)).size === 0 && !/@rpm_e\d/.test(srv(9)) && srv(9).includes('error_page 403 = @rpm_denied;'));
+check('hôte avec pare-feu en surveillance : aucune page de RPM', serverCodes(srv(10)).size === 0 && !/@rpm_e\d/.test(srv(10)));
+check('hôtes sans pare-feu : pages de RPM inchangées', serverCodes(srv(1)).size === 14);
 
 // Lecture des error_page existants
 check('lecture des codes error_page', [...errorPageCodesIn('error_page 500 502 =200 /x;\nlocation / { error_page 404 @y; }')].sort().join() === '404,500,502');
