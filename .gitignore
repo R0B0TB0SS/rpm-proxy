@@ -31,3 +31,4 @@ Thumbs.db
 # Outils : dépendances de régénération de la base géographique
 tools/node_modules/
 tools/package*.json
+CLAUDE.md
