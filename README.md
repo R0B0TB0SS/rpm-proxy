@@ -11,18 +11,21 @@ Il est conçu pour un **conteneur LXC Debian 13 sous Proxmox**, sans Docker. Seu
 | | |
 |---|---|
 | **Hôtes proxy** | plusieurs domaines par hôte, jokers `*.domaine`, HTTP/HTTPS amont, WebSockets, filtrage d'exploits, emplacements, configuration nginx libre. **Cache par hôte** (désactivé, ressources statiques ou pages entières, durée, chemins exclus, bouton « Vider le cache »). **Redirections avancées** par chemin (exact ou préfixe, 301/302/307/308, conservation du chemin et des paramètres). **SSO intégré** Authentik ou Authelia en quelques clics, avec chemins publics exclus |
-| **Redirections, hôtes 404, streams** | redirections 301/302/307/308, domaines qui répondent 404, redirection de ports TCP/UDP, avec SSL facultatif sur les streams TCP (terminaison TLS par RPM, comme NPM) |
+| **Redirections, hôtes 404, streams** | redirections 301/302/307/308, domaines qui répondent 404, redirection de ports TCP/UDP, avec SSL facultatif sur les streams TCP (terminaison TLS par RPM, comme NPM). **Routage SNI** sur un stream TCP : un seul port, plusieurs services qui gèrent eux-mêmes leur TLS, choisis selon le nom de domaine (sans déchiffrement) |
 | **Site par défaut** | pour les domaines inconnus : page de félicitations, 404, 444 (aucune réponse), redirection, ou **page HTML personnalisée** avec le code de réponse choisi (200, 403, 404, 410, 444, 503…) |
-| **Mode urgence** | un clic (ou une automatisation via l'API) coupe tout accès extérieur aux hôtes et au panel ; réseau local, liste blanche et Let's Encrypt épargnés. Activation **automatique** pendant 1 h sur un pic de requêtes ou de bande passante (×10 la moyenne de l'heure précédente). Secours : `rpm-proxy lockdown-off` |
+| **Mode urgence** | un clic (ou une automatisation via l'API) coupe tout accès extérieur aux hôtes et au panel ; réseau local, liste blanche et Let's Encrypt épargnés. Activation **automatique** pendant 1 h sur un pic de requêtes ou de bande passante (×10 la moyenne de l'heure précédente). Secours : `rpm-proxy lockdown-off`. **Pics par hôte** : si un seul service reçoit soudain ×20 son trafic habituel, alerte ou limitation temporaire de cet hôte seul, sans couper le reste |
+| **Expirations programmées** | désactivation automatique d'un hôte (proxy, redirection, 404) ou d'un stream à une date et une heure précises : service ouvert pour un événement, un test, un prestataire. Liens d'accès jusqu'à une date précise |
 | **Surveillance des certificats** | Certificate Transparency (Cert Spotter) : alerte si un certificat est émis pour vos domaines ailleurs que par RPM (reconnaissance par la clé publique) |
 | **Trafic par hôte** | page d'erreur personnalisée quand le service est en panne (aussi en réglage global dans Paramètres), anti-hotlinking, limite de bande passante par connexion et par visiteur |
 | **Tags et actions groupées** | tags sur les hôtes proxy, filtre, sélection multiple (activer, désactiver, liste d'accès, tags, supprimer) |
 | **Notifications** | webhooks (JSON/Home Assistant, Discord, ntfy, Gotify, Slack) avec choix des événements : mode urgence, certificats (échec, expiration, inconnu), sécurité (jetons, connexions, CrowdSec), mises à jour, nginx |
+| **Recherche rapide** | `Ctrl+K` (ou `/`) dans le panel : un domaine, une IP amont, un tag, un port ou un certificat, et Entrée ouvre directement l'élément |
+| **Ligne de commande** | `rpm-proxy host|stream|cert|link|export` pour les scripts et l'infrastructure as code (Ansible, cron…) : lister, activer, désactiver, programmer une expiration, renouveler un certificat, créer un lien d'accès, exporter toute la configuration en JSON |
 | **Langue** | interface en français ou en anglais |
 | **Listes d'accès** | utilisateurs et mots de passe (authentification HTTP), règles IP autoriser/refuser (IPv4/IPv6, CIDR), mode « au moins une condition » ou « toutes », réponse en cas de refus (403 ou site par défaut), transmission facultative de l'authentification au service |
 | **Certificats** | Let's Encrypt par HTTP-01 ou DNS-01 (Cloudflare, OVH, Gandi, RFC 2136…, jokers compris), choix du type de clé (ECDSA P-384 par défaut, comme le recommande Let's Encrypt ; RSA 3072/4096 ; P-256 et RSA 2048 signalés « déconseillés » avec réémission en un clic), demandes traitées une par une (certbot n'accepte qu'une exécution à la fois), demande directement depuis la fenêtre d'un hôte ou d'un stream, import de certificats PEM, renouvellement par `certbot.timer` |
 | **Défi anti-robots** | règle globale dans Paramètres pour tous les hôtes proxy, ou règle propre par hôte (un hôte peut aussi s'exclure de la règle globale ou y ajouter ses chemins exclus) : page « Vérification de votre navigateur » (petit calcul résolu par le navigateur), puis cookie signé vérifié par nginx lui-même. Pour tous les visiteurs ou tous sauf certains pays ; chemins exclus (API, applications mobiles) ; robots d'indexation laissés passer au choix ; réseau local jamais concerné |
-| **Liens d'accès temporaires** | partager un hôte protégé pour 1 h à 30 jours, sur un nombre d'appareils choisi, sans créer de compte. Le lien passe la liste d'accès, le SSO intégré, le blocage par pays et le défi ; révocation immédiate |
+| **Liens d'accès temporaires** | partager un hôte protégé pour 1 h à 30 jours (ou jusqu'à une date précise), sur un nombre d'appareils choisi, sans créer de compte. Le lien passe la liste d'accès, le SSO intégré, le blocage par pays et le défi ; révocation immédiate |
 | **HTTP/3 (QUIC)** | interrupteur par hôte proxy (onglet SSL), si le nginx installé possède le module HTTP/3 |
 | **Application mobile (PWA)** | le panel s'installe sur l'écran d'accueil du téléphone ou de l'ordinateur (menu du compte → « Installer l'application »), s'ouvre instantanément et indique quand il est hors ligne |
 | **Blocage par pays** | règle globale dans Paramètres (autoriser seulement ou bloquer une liste de pays, panel inclus en option, avec garde-fou anti-verrouillage), règle par hôte dans l'onglet « Sécurité », exclusion d'un hôte de la règle globale. Le réseau local et la validation Let's Encrypt ne sont jamais bloqués |
@@ -287,6 +290,43 @@ certbot renew --dry-run              # teste le renouvellement automatique
 
 En cas de blocage, depuis l'hôte : `pct exec 120 -- rpm-proxy reset-admin`.
 
+### Gestion par scripts (infrastructure as code)
+
+Les sous-commandes suivantes pilotent le service RPM en marche, exactement comme le panel : nginx est régénéré, vérifié par `nginx -t` puis rechargé, et chaque action est inscrite au journal d'audit (« ligne de commande »). En root sur la machine de RPM, aucun réglage n'est nécessaire (clé dérivée de l'instance).
+
+```bash
+rpm-proxy host list                          # tous les hôtes (--type proxy|redirection|404, --json)
+rpm-proxy host show photos.exemple.fr        # fiche complète (JSON), par domaine ou identifiant
+rpm-proxy host disable photos.exemple.fr     # désactiver (idempotent : rien si déjà désactivé)
+rpm-proxy host enable 12                     # activer
+rpm-proxy host expire salon.exemple.fr "2026-12-24 18:00"   # désactivation programmée (ou +6h, +2d, off)
+rpm-proxy stream list                        # streams (enable|disable|toggle|expire <id|port>)
+rpm-proxy cert list                          # certificats et dates d'expiration
+rpm-proxy cert renew photos.exemple.fr       # renouveler un certificat Let's Encrypt
+rpm-proxy link create photos.exemple.fr --label "Prestataire" --until +3d   # lien d'accès temporaire
+rpm-proxy link list photos.exemple.fr        # liens (link revoke <hôte> <id>)
+rpm-proxy export /root/rpm-config.json       # toute la configuration en JSON, sans aucun secret
+```
+
+Codes de retour : 0 succès, 1 erreur, 2 élément introuvable ou ambigu, 3 service injoignable. Depuis une autre machine (Ansible, CI…), donnez l'adresse du panel et un jeton d'API : `RPM_URL=https://rpm.exemple.fr RPM_TOKEN=rpm_… node src/cli.js host list`, ou appelez directement l'API REST (`POST /api/proxy-hosts/<id>/toggle`, `POST /api/proxy-hosts/<id>/schedule {"disableAt":"2026-12-24T18:00:00+01:00"}`, `GET /api/export`…).
+
+## Expirations programmées
+
+Dans la fenêtre d'un hôte (proxy, redirection, 404) ou d'un stream, onglet Détails : « Désactivation programmée ». À la date et l'heure choisies, RPM désactive l'élément, régénère nginx, l'inscrit au journal d'audit et envoie la notification « Hôte ou stream désactivé automatiquement ». La liste indique « Fin : … » avant l'échéance et « Expiré le … » après. Une échéance passée pendant un arrêt du service est appliquée au démarrage. Réactiver l'élément le remet en service normalement.
+
+## Routage SNI (streams TCP)
+
+Un stream TCP peut répartir un seul port entre plusieurs services qui gèrent eux-mêmes leur certificat (Nextcloud AIO, serveur de messagerie, VPN sur 443…) : nginx lit le nom de domaine annoncé dans la poignée de main TLS (`ssl_preread`), **sans déchiffrer**, et transmet la connexion intacte au service de la route correspondante (noms exacts ou jokers `*.exemple.fr`). Les connexions sans nom reconnu, ou sans SNI, vont à la destination par défaut du stream. Le port d'entrée ne peut pas être 443 (déjà utilisé par les hôtes HTTPS de RPM) ; les blocages CrowdSec s'appliquent.
+
+## Pics de trafic par hôte
+
+Menu ⚠ (mode urgence) → « Pics de trafic par hôte ». Chaque hôte proxy est comparé à sa propre moyenne de l'heure précédente. Si sa dernière minute dépasse le multiplicateur (×20 par défaut) **et** un seuil minimal (600 requêtes ou 1000 Mo), RPM :
+
+- **alerte** (par défaut) : journal d'audit et notification « Pic de trafic sur un hôte », une fois par période ;
+- ou **limite temporairement cet hôte seul** : son débit total est plafonné (20 requêtes/s par défaut, au-delà : 429) pendant la durée choisie, puis la limitation est levée automatiquement. Un badge l'indique dans la liste des hôtes, et « Lever » l'arrête tout de suite.
+
+Le réseau local, la liste blanche et les proxys de confiance ne sont jamais comptés ni limités. La surveillance démarre après 30 minutes de mesures.
+
 ## CrowdSec : blocage des clients suspects
 
 RPM intègre une protection inspirée de [CrowdSec](https://www.crowdsec.net/), sans logiciel supplémentaire. Ce n'est pas le logiciel CrowdSec lui-même : les détections sont faites localement. Des listes de blocage communautaires publiques peuvent être activées dans l'onglet CrowdSec.
@@ -343,7 +383,7 @@ Un visiteur concerné voit une page « Vérification de votre navigateur » pend
 
 ## Liens d'accès temporaires
 
-Menu ⋮ d'un hôte proxy → « Liens d'accès ». Indiquez pour qui, la durée (1 h à 30 jours) et le nombre d'appareils. Envoyez le lien `https://hôte/.rpm-access/…`. En l'ouvrant, l'invité reçoit un cookie qui lui donne accès jusqu'à l'expiration :
+Menu ⋮ d'un hôte proxy → « Liens d'accès ». Indiquez pour qui, la durée (1 h à 30 jours, ou une date et une heure précises, 90 jours au plus) et le nombre d'appareils. Envoyez le lien `https://hôte/.rpm-access/…`. En l'ouvrant, l'invité reçoit un cookie qui lui donne accès jusqu'à l'expiration :
 
 - sans mot de passe de la liste d'accès (liste en mode « au moins une condition ») ;
 - sans connexion au SSO intégré ;
@@ -438,7 +478,7 @@ Protections intégrées :
 
 > ⚠️ Les deux suites créent des hôtes, des utilisateurs et des certificats de test. **Ne les lancez jamais sur votre instance de production** : utilisez un conteneur jetable (par ex. `pct clone 120 999` puis travaillez dans le 999).
 
-**Tests fonctionnels** (`tests/e2e.sh`, 325 vérifications regroupées par fonction ; `HELPER=1 bash tests/e2e.sh` rejoue tout comme en production — RPM sous l'utilisateur `rpm-proxy`, configuration et certbot passés par l'assistant root — et `tests/fake-certbot.mjs` simule certbot (mêmes arguments, fichiers et droits) pour tester tout le parcours Let's Encrypt : double authentification, limitation de débit, pare-feu applicatif, proxy, défi anti-robots, liens d'accès temporaires, cache par hôte, redirections avancées, rechargement nginx refusé, SSO du panel et SSO par hôte, émetteurs OIDC, rôles, jetons d'API, types de clé, proxy amont, listes d'accès, journaux, HTTPS, streams et SSL des streams, statistiques, filtres et navigateurs, visiteurs en direct, blocage par pays (par hôte et global), corrections et mise à jour de la base de pays, listes communautaires, CrowdSec, persistance). Tests unitaires : `node tests/crowdsec-unit.mjs`, `node tests/useragent-unit.mjs`, `node tests/edge-unit.mjs` (défi et liens) `node tests/http3-unit.mjs` (génération HTTP/3), `node tests/lockdown-unit.mjs` (mode urgence automatique), `node tests/notify-unit.mjs` (notifications) `node tests/guard-unit.mjs` (vérificateur de configuration de l'assistant root, TOTP) `node tests/routeauth-unit.mjs` (contrôles d'accès de l'API, chemins encodés) `node tests/errorpages-unit.mjs` (pages d'erreur de nginx au thème de RPM) et `node tests/install-unit.mjs` (script d'installation, lien de la commande `rpm-proxy`). `bash tests/update.sh` teste la mise à jour dans un bac à sable (signatures refusées ou acceptées, installation, retour arrière automatique et manuel, panel, releases GitHub simulées). `bash tests/privsep.sh` lance l'assistant root sur un socket de test et vérifie qu'il refuse les configurations dangereuses, les liens symboliques et les arguments certbot non autorisés. Une instance de test tourne dans `/tmp/gd2` sur le port 8081, avec un fournisseur OpenID simulé et un service amont.
+**Tests fonctionnels** (`tests/e2e.sh`, 348 vérifications regroupées par fonction ; `HELPER=1 bash tests/e2e.sh` rejoue tout comme en production — RPM sous l'utilisateur `rpm-proxy`, configuration et certbot passés par l'assistant root — et `tests/fake-certbot.mjs` simule certbot (mêmes arguments, fichiers et droits) pour tester tout le parcours Let's Encrypt : double authentification, limitation de débit, pare-feu applicatif, proxy, défi anti-robots, liens d'accès temporaires, cache par hôte, redirections avancées, rechargement nginx refusé, SSO du panel et SSO par hôte, émetteurs OIDC, rôles, jetons d'API, types de clé, proxy amont, listes d'accès, journaux, HTTPS, streams et SSL des streams, statistiques, filtres et navigateurs, visiteurs en direct, blocage par pays (par hôte et global), corrections et mise à jour de la base de pays, listes communautaires, CrowdSec, expirations programmées, routage SNI, ligne de commande, pics de trafic par hôte, persistance). Tests unitaires : `node tests/crowdsec-unit.mjs`, `node tests/useragent-unit.mjs`, `node tests/edge-unit.mjs` (défi et liens) `node tests/http3-unit.mjs` (génération HTTP/3), `node tests/lockdown-unit.mjs` (mode urgence automatique), `node tests/notify-unit.mjs` (notifications) `node tests/guard-unit.mjs` (vérificateur de configuration de l'assistant root, TOTP) `node tests/routeauth-unit.mjs` (contrôles d'accès de l'API, chemins encodés) `node tests/errorpages-unit.mjs` (pages d'erreur de nginx au thème de RPM) `node tests/install-unit.mjs` (script d'installation, lien de la commande `rpm-proxy`), `node tests/schedule-unit.mjs` (expirations programmées, routage SNI, ligne de commande) et `node tests/hostsurge-unit.mjs` (pics de trafic par hôte). `bash tests/update.sh` teste la mise à jour dans un bac à sable (signatures refusées ou acceptées, installation, retour arrière automatique et manuel, panel, releases GitHub simulées). `bash tests/privsep.sh` lance l'assistant root sur un socket de test et vérifie qu'il refuse les configurations dangereuses, les liens symboliques et les arguments certbot non autorisés. Une instance de test tourne dans `/tmp/gd2` sur le port 8081, avec un fournisseur OpenID simulé et un service amont.
 
 ```bash
 systemctl stop rpm-proxy

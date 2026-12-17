@@ -24,6 +24,13 @@ ok('lanceur écrit et rendu exécutable avant le lien', () => {
   assert.ok(launcher > 0 && link > launcher);
 });
 
+ok('lanceur : gestion par scripts (host, stream, cert, link, export) vers src/cli.js, en root', () => {
+  const launcher = script.slice(script.indexOf("cat > /usr/local/bin/rpm-proxy <<'EOF'"), script.indexOf('chmod 755 /usr/local/bin/rpm-proxy'));
+  assert.match(launcher, /\n  host\|stream\|cert\|link\|export\)\n    exec node \/opt\/rpm-proxy\/src\/cli\.js "\$@" ;;/);
+  // avant le cas général (« as_rpm »), sinon la commande partirait sous l'utilisateur rpm-proxy
+  assert.ok(launcher.indexOf('host|stream|cert|link|export)') < launcher.indexOf('*) as_rpm'));
+});
+
 // Bloc du lien, avec des chemins jetables à la place de /usr/bin et /usr/local/bin
 const block = script.split('\n').filter((l) => /^if \[\[ -L \$CLI_LINK/.test(l));
 assert.equal(block.length, 1, 'bloc du lien introuvable dans install.sh');

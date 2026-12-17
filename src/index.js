@@ -4,6 +4,7 @@ import * as crowdsec from './crowdsec.js';
 import * as blocklists from './blocklists.js';
 import * as geoupdate from './geoupdate.js';
 import * as lockdown from './lockdown.js';
+import * as hostsurge from './hostsurge.js';
 import * as ct from './ct.js';
 import * as notify from './notify.js';
 import * as updater from '../deploy/updater.mjs';
@@ -89,6 +90,9 @@ async function serve() {
   // Mode urgence : fin des périodes limitées et déclenchement automatique sur pic de trafic
   lockdown.setApplier(() => applyNginx());
   lockdown.start();
+  // Pics de trafic par hôte : alerte ou limitation temporaire du seul hôte concerné
+  hostsurge.setApplier(() => applyNginx());
+  hostsurge.start();
   // Certificate Transparency : certificats émis pour vos domaines ailleurs que par RPM
   ct.start();
   // Notifications par webhook, et résultat de la dernière mise à jour
@@ -194,12 +198,22 @@ switch (cmd) {
     console.log(`${n} client(s) débloqué(s).${active ? ' Service redémarré.' : ''}`);
     break;
   }
+  // Gestion en ligne de commande (scripts, infrastructure as code) : voir src/cli.js
+  case 'host':
+  case 'stream':
+  case 'cert':
+  case 'link':
+  case 'export': {
+    const { main } = await import('./cli.js');
+    process.exitCode = await main(process.argv.slice(2));
+    break;
+  }
   case 'backup':
     store.load();
     store.backup();
     console.log('Sauvegarde créée dans', path.join(config.dataDir, 'backups'));
     break;
   default:
-    console.log('Usage : rpm-proxy [serve|reset-admin [email]|apply|backup|crowdsec-unban <ip|all>|geo-off|lockdown-off|reset-2fa <e-mail>]');
+    console.log('Usage : rpm-proxy [serve|reset-admin [email]|apply|backup|crowdsec-unban <ip|all>|geo-off|lockdown-off|reset-2fa <e-mail>]\n       rpm-proxy host|stream|cert|link|export … (rpm-proxy host --help)');
     process.exit(1);
 }

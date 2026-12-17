@@ -127,3 +127,7 @@ export function domainMatches(pattern, host) {
 }
 
 export const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// Clé de la ligne de commande « rpm-proxy host|stream|cert|link|export » (src/cli.js) : dérivée du secret
+// de l'instance (secret.key, lisible par root et l'utilisateur rpm-proxy seulement)
+export const cliKeyOf = (secret) => crypto.createHmac('sha256', String(secret)).update('rpm-proxy:cli').digest('hex');

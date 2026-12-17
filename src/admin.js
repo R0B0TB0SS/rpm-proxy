@@ -32,8 +32,10 @@ import { spawnSync } from 'node:child_process';
 import * as updater from '../deploy/updater.mjs';
 import * as ghupdate from './ghupdate.js';
 import * as lockdown from './lockdown.js';
+import * as hostsurge from './hostsurge.js';
 import * as ct from './ct.js';
 import * as notify from './notify.js';
+import * as expiry from './expiry.js';
 
 const ADMIN_COOKIE = 'rpm_admin';
 const STATE_COOKIE = 'rpm_oidc_state';
@@ -392,6 +394,7 @@ function proxyHostInput(b, selfId) {
   if (b.errorPage !== undefined || !selfId) h.errorPage = errorPageInput(b.errorPage);
   if (b.hotlink !== undefined || !selfId) h.hotlink = hotlinkInput(b.hotlink);
   if (b.bandwidth !== undefined || !selfId) h.bandwidth = bandwidthInput(b.bandwidth);
+  scheduleField(h, b, 'proxyHosts', selfId);
   return h;
 }
 
@@ -404,7 +407,7 @@ function redirectionInput(b, selfId) {
   if (!['auto', 'http', 'https'].includes(fs)) throw new v.ValidationError('Schéma invalide');
   const fd = String(b.forwardDomain || '').trim();
   if (!/^[A-Za-z0-9.\-:\[\]]+(\/[A-Za-z0-9._~\-\/%@+=:,]*)?$/.test(fd)) throw new v.ValidationError('Domaine de destination invalide');
-  return {
+  const r = {
     domains, forwardScheme: fs, forwardDomain: fd, forwardCode: code,
     preservePath: b.preservePath === undefined ? true : v.bool(b.preservePath),
     certificateId: certRef(b.certificateId), sslForced: v.bool(b.sslForced), http2: true,
@@ -413,17 +416,21 @@ function redirectionInput(b, selfId) {
     geo: geoInput(b.geo),
     redirects: redirectsInput(b.redirects),
   };
+  scheduleField(r, b, 'redirectionHosts', selfId);
+  return r;
 }
 
 function deadHostInput(b, selfId) {
   const domains = v.domainList(b.domains);
   assertDomainsFree(domains, 'deadHosts', selfId);
-  return {
+  const h = {
     domains, certificateId: certRef(b.certificateId), sslForced: v.bool(b.sslForced),
     http2: b.http2 === undefined ? true : v.bool(b.http2), hsts: v.bool(b.hsts), hstsSubdomains: v.bool(b.hstsSubdomains),
     advancedConfig: v.rawConfig(b.advancedConfig), enabled: b.enabled === undefined ? true : v.bool(b.enabled),
     geo: geoInput(b.geo),
   };
+  scheduleField(h, b, 'deadHosts', selfId);
+  return h;
 }
 
 const RESERVED_PORTS = () => new Set([80, 443, config.adminPort, config.nginxProbePort]);
@@ -441,7 +448,42 @@ function streamInput(b, selfId) {
   if (s.certificateId && !s.tcp) throw new v.ValidationError('Le SSL ne s\'applique qu\'au TCP : activez TCP ou retirez le certificat');
   if (RESERVED_PORTS().has(s.incomingPort)) throw new v.ValidationError(`Le port ${s.incomingPort} est réservé`);
   if (store.data.streams.some((x) => x.id !== selfId && x.incomingPort === s.incomingPort)) throw new v.ValidationError('Ce port entrant est déjà utilisé par un autre stream');
+  // Absent de la requête (ancien client, intégration) : routes actuelles conservées, et revérifiées
+  s.sni = sniInput(b.sni === undefined && selfId ? store.data.streams.find((x) => x.id === selfId)?.sni : b.sni, s);
+  scheduleField(s, b, 'streams', selfId);
   return s;
+}
+
+// Routage SNI d'un stream TCP : nom de domaine annoncé par le client TLS → service qui gère son propre TLS
+function sniInput(c, s) {
+  if (!c || typeof c !== 'object') return { enabled: false, routes: [] };
+  const list = Array.isArray(c.routes) ? c.routes : [];
+  if (list.length > 50) throw new v.ValidationError('Routage SNI : 50 routes au maximum');
+  const seen = new Set();
+  const routes = list.map((r, i) => {
+    const n = `Routage SNI, route ${i + 1}`;
+    const domains = v.domainList(r?.domains, n);
+    for (const d of domains) {
+      if (seen.has(d)) throw new v.ValidationError(`Routage SNI : le domaine ${d} figure dans deux routes`);
+      seen.add(d);
+    }
+    return { domains, forwardHost: v.hostValue(r.forwardHost, `${n} : hôte de destination`), forwardPort: v.port(r.forwardPort, `${n} : port de destination`) };
+  });
+  const enabled = v.bool(c.enabled);
+  if (enabled) {
+    if (!routes.length) throw new v.ValidationError('Routage SNI : ajoutez au moins une route (nom de domaine → destination)');
+    if (!s.tcp || s.udp) throw new v.ValidationError('Le routage SNI ne concerne que le TCP : désactivez l\'UDP');
+    if (s.certificateId) throw new v.ValidationError('Le routage SNI transmet le TLS sans le déchiffrer : retirez le certificat (onglet SSL)');
+  }
+  return { enabled, routes };
+}
+
+// Désactivation programmée (date et heure précises). Absente de la requête (ancien client, intégration) :
+// la valeur enregistrée est conservée à la modification.
+function scheduleField(x, b, key, selfId) {
+  if (b.disableAt === undefined && selfId) return;
+  const prev = selfId ? store.data[key].find((e) => e.id === selfId)?.disableAt : null;
+  x.disableAt = expiry.disableAtInput(b.disableAt, prev);
 }
 
 // ---------------------------------------------------------------------------
@@ -545,6 +587,16 @@ function userFromToken(req) {
     store.save();
   }
   return { user: u, token: t };
+}
+// Clé de la ligne de commande (deploy : /usr/local/bin/rpm-proxy → src/cli.js)
+const cliKey = () => v.cliKeyOf(store.secret);
+const CLI_USER = { id: 0, email: 'ligne de commande', name: 'Ligne de commande', role: 'admin' };
+function cliRequest(req) {
+  const a = normIp(req.socket?.remoteAddress);
+  if (!(a.startsWith('127.') || a === '::1' || localAddrs.has(a))) return false;
+  const x = Buffer.from(String(req.headers['x-rpm-cli']));
+  const y = Buffer.from(cliKey());
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 const normIp = (ip) => String(ip || '').replace(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i, '$1');
 const tokenIpAllowed = (t, ip) => !(t.allowedIps || []).length || t.allowedIps.some((c) => crowdsec.ipInCidr(ip, c));
@@ -676,6 +728,16 @@ export function buildAdmin() {
   app.addHook('preHandler', async (req) => {
     const pathname = routePath(req);
     if (!pathname.startsWith('/api/') || pathname.startsWith('/api/auth/')) return;
+    // Ligne de commande « rpm-proxy » sur cette machine : clé dérivée de secret.key (lisible par root et
+    // l'utilisateur rpm-proxy seulement), acceptée depuis une adresse locale uniquement
+    if (req.headers['x-rpm-cli'] !== undefined) {
+      if (!cliRequest(req)) throw httpError(401, 'Clé de la ligne de commande invalide.');
+      req.user = CLI_USER;
+      req.role = 'admin';
+      req.cli = true;
+      if (!allowed('admin', req.method, pathname, true)) throw httpError(403, 'Action impossible depuis la ligne de commande.');
+      return;
+    }
     let u = currentUser(req);
     if (!u && tokenFromRequest(req)) {
       const r = userFromToken(req);
@@ -1124,7 +1186,7 @@ export function buildAdmin() {
       ...x,
       ownerName: ownerOf(x)?.name || null,
       ownerAvatar: avatarHash(ownerOf(x)?.email),
-      ...(key === 'proxyHosts' ? { wafMode: wafCfg(x).mode, wafSource: wafCfg(x).source, rateSource: x.enabled === false ? null : rateCfg(x).general?.source || (rateCfg(x).login ? 'login' : null), challengeSource: x.enabled === false ? null : challengeCfg(x).source, accessLinksActive: (store.data.accessLinks || []).filter((l) => l.hostId === x.id && linkState(l) !== 'expired' && linkState(l) !== 'revoked').length } : {}),
+      ...(key === 'proxyHosts' ? { wafMode: wafCfg(x).mode, wafSource: wafCfg(x).source, rateSource: x.enabled === false ? null : rateCfg(x).general?.source || (rateCfg(x).login ? 'login' : null), challengeSource: x.enabled === false ? null : challengeCfg(x).source, accessLinksActive: (store.data.accessLinks || []).filter((l) => l.hostId === x.id && linkState(l) !== 'expired' && linkState(l) !== 'revoked').length, surgeLimitUntil: hostsurge.activeLimit(x.id)?.until || null } : {}),
     })));
     app.get(`/api/${route}/:id`, async (req) => {
       const x = store.data[key].find((e) => e.id === Number(req.params.id));
@@ -1155,9 +1217,19 @@ export function buildAdmin() {
       const x = d[key].find((e) => e.id === Number(req.params.id));
       if (!x) throw httpError(404, 'Introuvable');
       x.enabled = !x.enabled;
+      if (x.enabled) delete x.autoDisabledAt;
       audit(req, `${label} ${x.enabled ? 'activé' : 'désactivé'}`, x.domains?.join(', ') || `port ${x.incomingPort}`);
       return x;
     }));
+    // Désactivation programmée seule (ligne de commande, scripts) : { disableAt: date ISO | null }
+    app.post(`/api/${route}/:id/schedule`, async (req) => mutate((d) => {
+      const x = d[key].find((e) => e.id === Number(req.params.id));
+      if (!x) throw httpError(404, 'Introuvable');
+      x.disableAt = expiry.disableAtInput(req.body?.disableAt, x.disableAt);
+      x.updatedAt = new Date().toISOString();
+      audit(req, x.disableAt ? `${label} : désactivation programmée` : `${label} : désactivation programmée annulée`, `${expiry.itemName(x)}${x.disableAt ? ` le ${new Date(x.disableAt).toLocaleString('fr-FR')}` : ''}`);
+      return x;
+    }, { nginx: false }));
     app.delete(`/api/${route}/:id`, async (req) => mutate((d) => {
       const x = d[key].find((e) => e.id === Number(req.params.id));
       if (!x) throw httpError(404, 'Introuvable');
@@ -1171,6 +1243,21 @@ export function buildAdmin() {
     }));
   };
   crud('proxy-hosts', 'proxyHosts', proxyHostInput, renderProxyHost, 'hôte proxy');
+
+  // Expirations programmées : contrôle toutes les 15 secondes (et peu après le démarrage, pour les échéances
+  // passées pendant un arrêt du service). Une seule application de nginx pour toutes les échéances atteintes.
+  const runExpiry = async () => {
+    if (!expiry.due(store.data).length) return;
+    try {
+      const done = await mutate((d) => expiry.applyDue(d).map(({ kind, item }) => [kind.label, expiry.itemName(item)]));
+      for (const [label, name] of done) store.audit('planification', `${label} désactivé (expiration programmée)`, name);
+      if (done.length) store.save();
+    } catch (e) {
+      console.warn(`[rpm-proxy] expiration programmée : configuration nginx non appliquée, nouvel essai plus tard : ${e.message}`);
+    }
+  };
+  setTimeout(runExpiry, 3000).unref();
+  setInterval(runExpiry, Number(process.env.RPM_EXPIRY_CHECK_MS) || 15e3).unref();
   // Actions groupées sur plusieurs hôtes proxy : une seule application de la configuration nginx
   const BULK = ['enable', 'disable', 'delete', 'access-list', 'add-tag', 'remove-tag'];
   app.post('/api/proxy-hosts/bulk', async (req) => {
@@ -1185,7 +1272,10 @@ export function buildAdmin() {
       const hosts = d.proxyHosts.filter((h) => ids.includes(h.id));
       if (hosts.length !== ids.length) throw httpError(404, 'Hôte introuvable');
       for (const h of hosts) {
-        if (b.action === 'enable') h.enabled = true;
+        if (b.action === 'enable') {
+          h.enabled = true;
+          delete h.autoDisabledAt;
+        }
         else if (b.action === 'disable') h.enabled = false;
         else if (b.action === 'access-list') h.accessListId = listId;
         else if (b.action === 'add-tag') {
@@ -1270,6 +1360,24 @@ export function buildAdmin() {
   // Capacités de nginx et version de RPM (utilisée par l'intégration Home Assistant)
   const RPM_VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
   app.get('/api/caps', async () => ({ ...nginxCaps(), rpm: RPM_VERSION }));
+
+  // Export de la configuration (infrastructure as code, revue, comparaison entre deux instances) :
+  // hôtes, streams, listes d'accès et certificats, sans aucun secret (mots de passe, clés, jetons).
+  app.get('/api/export', async () => {
+    const d = store.data;
+    const strip = ({ ownerId, ...x }) => x;
+    return {
+      rpm: RPM_VERSION,
+      exportedAt: new Date().toISOString(),
+      proxyHosts: d.proxyHosts.map(strip),
+      redirectionHosts: d.redirectionHosts.map(strip),
+      deadHosts: (d.deadHosts || []).map(strip),
+      streams: d.streams.map(strip),
+      accessLists: d.accessLists.map(({ ownerId, items, ...a }) => ({ ...a, users: (items || []).map((i) => i.username) })),
+      certificates: d.certificates.map((c) => (({ id, niceName, provider, domains, keyType, expiresAt, status }) => ({ id, niceName, provider, domains, keyType, expiresAt, status }))(c)),
+      accessLinks: (d.accessLinks || []).map(({ token, ...l }) => ({ ...l, state: linkState(l) })),
+    };
+  });
 
   // ---------------------------------------------------------------------------------------------------------
   // Mise à jour de RPM depuis le panel. L'archive est vérifiée et installée par l'assistant root
@@ -1492,6 +1600,47 @@ export function buildAdmin() {
     store.save();
     audit(req, 'mode urgence automatique modifié', next.enabled ? `×${next.factor}, ${next.minReqPerMin} req/min, ${next.minMbPerMin} Mo/min, ${next.minutes} min` : 'désactivé');
     return { ...lockdown.state(), surge: lockdown.surgeStatus() };
+  });
+
+  // Pics de trafic par hôte : réglages, limitations en cours, levée manuelle (administrateurs)
+  app.get('/api/lockdown/hosts', async () => hostsurge.status());
+  app.put('/api/lockdown/hosts', async (req) => {
+    const b = req.body || {};
+    const c = hostsurge.cfg();
+    const n = (x, min, max, label) => {
+      if (x === undefined) return undefined;
+      const val = Number(x);
+      if (!Number.isFinite(val) || val < min || val > max) throw new v.ValidationError(`${label} : valeur entre ${min} et ${max}`);
+      return Math.round(val);
+    };
+    if (b.action !== undefined && !hostsurge.ACTIONS.includes(b.action)) throw new v.ValidationError('Action inconnue (alerte ou limitation)');
+    const next = {
+      enabled: b.enabled === undefined ? c.enabled : v.bool(b.enabled),
+      action: b.action ?? c.action,
+      factor: n(b.factor, 3, 100, 'Multiplicateur') ?? c.factor,
+      minReqPerMin: n(b.minReqPerMin, 10, 1e7, 'Requêtes par minute') ?? c.minReqPerMin,
+      minMbPerMin: n(b.minMbPerMin, 1, 1e6, 'Mo par minute') ?? c.minMbPerMin,
+      limitRps: n(b.limitRps, 1, 10000, 'Débit pendant la limitation') ?? c.limitRps,
+      minutes: n(b.minutes, 5, 1440, 'Durée') ?? c.minutes,
+    };
+    store.settings.hostSurge = next;
+    store.save();
+    audit(req, 'pics de trafic par hôte modifiés', next.enabled ? `${next.action === 'limit' ? 'limitation' : 'alerte'}, ×${next.factor}, ${next.minReqPerMin} req/min, ${next.minMbPerMin} Mo/min, ${next.minutes} min` : 'désactivés');
+    // Limitations en cours : nouveau débit appliqué tout de suite
+    if (hostsurge.activeLimits().length) await applyNginx();
+    return hostsurge.status();
+  });
+  app.post('/api/lockdown/hosts/:id', async (req) => {
+    const h = store.data.proxyHosts.find((x) => x.id === Number(req.params.id));
+    if (!h) throw httpError(404, 'Hôte introuvable');
+    const minutes = Number(req.body?.minutes || hostsurge.cfg().minutes);
+    if (!Number.isInteger(minutes) || minutes < 5 || minutes > 1440) throw new v.ValidationError('Durée : valeur entre 5 et 1440 minutes');
+    await hostsurge.limit(h.id, { by: req.user.email, minutes, reason: 'limitation manuelle' });
+    return hostsurge.status();
+  });
+  app.delete('/api/lockdown/hosts/:id', async (req) => {
+    if (!(await hostsurge.lift(Number(req.params.id), { by: req.user.email }))) throw httpError(404, 'Aucune limitation en cours sur cet hôte');
+    return hostsurge.status();
   });
 
   // Mises à jour publiées sur GitHub : l'archive téléchargée suit le même circuit que l'envoi manuel

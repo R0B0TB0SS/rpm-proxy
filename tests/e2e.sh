@@ -12,7 +12,7 @@ HELPER=${HELPER:-0}; RESTORE=
 NG=$DATA/nginx; ACME=$DATA/acme; LE=/tmp/e2e-le; SOCK=/run/rpm-helper-e2e.sock
 [[ $HELPER == 1 ]] && { NG=/etc/nginx/rpm-e2e; ACME=/tmp/e2e-acme; }
 export FAKE_CERTBOT_LOG=/tmp/e2e-certbot.log
-ENVV="RPM_CT_API=http://127.0.0.1:9000/ct RPM_DATA_DIR=$DATA RPM_LOG_DIR=$RPM_LOG_DIR RPM_ADMIN_PORT=8081 RPM_ALLOW_INSECURE_OIDC=1 RPM_GEO_URL=http://127.0.0.1:9000/dbip-{ym}.csv.gz RPM_CERTBOT_BIN=$PWD/tests/fake-certbot.mjs RPM_LETSENCRYPT_DIR=$LE RPM_ACME_WEBROOT=$ACME"
+ENVV="RPM_EXPIRY_CHECK_MS=2000 RPM_HOST_SURGE_MIN_HISTORY=0 RPM_CT_API=http://127.0.0.1:9000/ct RPM_DATA_DIR=$DATA RPM_LOG_DIR=$RPM_LOG_DIR RPM_ADMIN_PORT=8081 RPM_ALLOW_INSECURE_OIDC=1 RPM_GEO_URL=http://127.0.0.1:9000/dbip-{ym}.csv.gz RPM_CERTBOT_BIN=$PWD/tests/fake-certbot.mjs RPM_LETSENCRYPT_DIR=$LE RPM_ACME_WEBROOT=$ACME"
 [[ $HELPER == 1 ]] && ENVV="$ENVV RPM_NGINX_DIR=$NG RPM_HELPER_SOCKET=$SOCK"
 start_rpm() {
   if [[ $HELPER == 1 ]]; then runuser -u rpm-proxy -- env $ENVV node src/index.js serve >> /tmp/e2e/rpm-proxy.log 2>&1 &
@@ -784,6 +784,57 @@ check "taux de cache par hôte" '[[ $(stb "[]" "(j.hosts.find(h=>h.label===\"cac
 check "en direct : dernière minute, accessible en lecture seule" '{ [[ $(api GET /api/live | node -e "let s=\"\";process.stdin.on(\"data\",d=>s+=d).on(\"end\",()=>{const j=JSON.parse(s);console.log(j.requests1m>=4 && j.perSecond.length===120 && j.recent.some(r=>r.browser===\"Firefox\" && r.host===\"open.test.lan\"))})") == true ]]; } && { [[ $(as $JM GET /api/live) == 200 ]]; }'
 curl -s -o /dev/null $R http://open.test.lan/api/live; curl -s -o /dev/null $R "http://open.test.lan/api/live?x=1"; curl -s -o /dev/null $R http://open.test.lan/api/lives; sleep 2.5
 check "en direct : rafraîchissement /api/live masqué, autres chemins montrés" '[[ $(api GET /api/live | node -e "let s=\"\";process.stdin.on(\"data\",d=>s+=d).on(\"end\",()=>{const r=JSON.parse(s).recent;console.log(r.some(x=>x.path===\"/api/lives\") && !r.some(x=>/^\\/api\\/live(\\?|$)/.test(x.path)))})") == true ]]'
+
+echo "== Expiration programmée, routage SNI, ligne de commande, pics par hôte (0.7.15)"
+cli() { env RPM_DATA_DIR=$DATA RPM_ADMIN_PORT=8081 node src/cli.js "$@"; }
+# Champ d un objet de l API (évite de confondre « enabled » avec celui d un réglage imbriqué)
+fld() { api GET "/api/$1" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s)[process.argv[1]] ?? ''))" "$2"; }
+idof() { api GET "/api/$1" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const x=JSON.parse(s).find(h=>(h.domains||[]).includes(process.argv[1])||String(h.incomingPort)===process.argv[1]);console.log(x?x.id:'')})" "$2"; }
+api POST /api/proxy-hosts '{"domains":"exp.test.lan","forwardHost":"127.0.0.1","forwardPort":9000}' >/dev/null
+EXPID=$(idof proxy-hosts exp.test.lan)
+check "expiration : date passée ou invalide refusée" '[[ $(api POST /api/proxy-hosts/$EXPID/schedule "{\"disableAt\":\"2020-01-01T00:00:00Z\"}") == *"déjà passée"* && $(api POST /api/proxy-hosts/$EXPID/schedule "{\"disableAt\":\"demain\"}") == *invalide* ]]'
+EXPAT=$(node -e 'console.log(new Date(Date.now()+63e3).toISOString())')
+check "expiration programmée enregistrée (API), journal d audit" '[[ $(api POST /api/proxy-hosts/$EXPID/schedule "{\"disableAt\":\"$EXPAT\"}") == *"\"disableAt\":\"${EXPAT%Z}"* && $(api GET /api/audit) == *"hôte proxy : désactivation programmée"* && $(curl -s $R --resolve exp.test.lan:80:127.0.0.1 http://exp.test.lan/e) == *"\"path\":\"/e\""* ]]'
+check "modification sans le champ (ancien client) : date conservée" 'api PUT /api/proxy-hosts/$EXPID "{\"domains\":\"exp.test.lan\",\"forwardHost\":\"127.0.0.1\",\"forwardPort\":9000}" >/dev/null && [[ $(api GET /api/proxy-hosts/$EXPID) == *"\"disableAt\":\"${EXPAT%Z}"* ]]'
+
+# Routage SNI : trois services TLS qui gèrent eux-mêmes leur certificat
+for n in a b c; do openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout /tmp/e2e/sni-$n.key -out /tmp/e2e/sni-$n.crt -days 2 -subj "/CN=$n.sni.lan" 2>/dev/null; done
+SP=9611; for n in a b c; do openssl s_server -accept $SP -cert /tmp/e2e/sni-$n.crt -key /tmp/e2e/sni-$n.key -www -quiet >/dev/null 2>&1 & SP=$((SP+1)); done; sleep 0.5
+subj() { if [[ -n $1 ]]; then echo | openssl s_client -connect 127.0.0.1:19443 -servername "$1" 2>/dev/null; else echo | openssl s_client -connect 127.0.0.1:19443 -noservername 2>/dev/null; fi | openssl x509 -noout -subject 2>/dev/null; }
+SNI='{"incomingPort":19443,"forwardHost":"127.0.0.1","forwardPort":9613,"sni":{"enabled":true,"routes":[{"domains":["a.sni.lan"],"forwardHost":"127.0.0.1","forwardPort":9611},{"domains":["*.b.sni.lan","b.sni.lan"],"forwardHost":"127.0.0.1","forwardPort":9612}]}}'
+check "SNI : stream créé, nginx sans déchiffrement (ssl_preread)" '[[ $(api POST /api/streams "$SNI") == *"\"sni\":{\"enabled\":true"* ]] && grep -q "ssl_preread on;" $NG/stream/$(idof streams 19443).conf'
+check "SNI : chaque nom vers son service, certificat du service présenté" '[[ $(subj a.sni.lan) == *"CN = a.sni.lan"* && $(subj b.sni.lan) == *"CN = b.sni.lan"* ]]'
+check "SNI : joker *.b.sni.lan" '[[ $(subj x.b.sni.lan) == *"CN = b.sni.lan"* ]]'
+check "SNI : nom inconnu et client sans SNI vers la destination par défaut" '[[ $(subj autre.lan) == *"CN = c.sni.lan"* && $(subj "") == *"CN = c.sni.lan"* ]]'
+check "SNI : refusé avec certificat, avec UDP, sans route, domaine en double" '[[ $(api POST /api/streams "{\"incomingPort\":19444,\"forwardHost\":\"127.0.0.1\",\"forwardPort\":9613,\"certificateId\":$CID,\"sni\":{\"enabled\":true,\"routes\":[{\"domains\":[\"a.lan\"],\"forwardHost\":\"127.0.0.1\",\"forwardPort\":1}]}}") == *"retirez le certificat"* && $(api POST /api/streams "{\"incomingPort\":19444,\"forwardHost\":\"127.0.0.1\",\"forwardPort\":9613,\"udp\":true,\"sni\":{\"enabled\":true,\"routes\":[{\"domains\":[\"a.lan\"],\"forwardHost\":\"127.0.0.1\",\"forwardPort\":1}]}}") == *"que le TCP"* && $(api POST /api/streams "{\"incomingPort\":19444,\"forwardHost\":\"127.0.0.1\",\"forwardPort\":9613,\"sni\":{\"enabled\":true,\"routes\":[]}}") == *"au moins une route"* && $(api POST /api/streams "{\"incomingPort\":19444,\"forwardHost\":\"127.0.0.1\",\"forwardPort\":9613,\"sni\":{\"enabled\":true,\"routes\":[{\"domains\":[\"a.lan\"],\"forwardHost\":\"h\",\"forwardPort\":1},{\"domains\":[\"a.lan\"],\"forwardHost\":\"h\",\"forwardPort\":2}]}}") == *"deux routes"* && $(api GET /api/streams) != *19444* ]]'
+
+# Ligne de commande : clé de l instance (aucun réglage), mêmes contrôles que le panel
+check "CLI : liste des hôtes et des streams" '[[ $(cli host list) == *open.test.lan* && $(cli stream list) == *"SNI : 2 routes"* ]]'
+check "CLI : désactiver / réactiver par domaine (idempotent), nginx suit" '[[ $(cli host disable go.test.lan) == *désactivé* && $(cli host disable go.test.lan) == *"déjà désactivé"* && $(curl -s -o /dev/null -w "%{http_code}" $R http://go.test.lan/) != 302 && $(cli host enable go.test.lan) == *activé* && $(curl -s -o /dev/null -w "%{http_code}" $R http://go.test.lan/) == 302 ]]'
+check "CLI : introuvable (code 2), date passée refusée (code 1)" 'cli host show inconnu.test.lan >/dev/null 2>&1; a=$?; cli host expire open.test.lan "2020-01-01 10:00" >/dev/null 2>&1; b=$?; [[ $a == 2 && $b == 1 ]]'
+check "CLI : actions inscrites au journal d audit" '[[ $(api GET /api/audit) == *"ligne de commande"* ]]'
+check "CLI : export JSON sans secret (jetons, mots de passe)" 'cli export /tmp/e2e/export.json >/dev/null && node -e "const j=require(\"/tmp/e2e/export.json\");const t=JSON.stringify(j);process.exit(j.proxyHosts.length&&j.streams.length&&!/\\\$2[aby]\\\$|\"token\"|\"hash\"|privkey|dnsCredentials/.test(t)?0:1)"'
+check "CLI : mauvaise clé refusée, jetons et mise à jour interdits" '[[ $(curl -s -o /dev/null -w "%{http_code}" -H "x-rpm-cli: faux" $ADMIN/api/proxy-hosts) == 401 && $(curl -s -o /dev/null -w "%{http_code}" -H "x-rpm-cli: $(node -e "import(\"./src/util.js\").then(u=>console.log(u.cliKeyOf(require(\"fs\").readFileSync(\"$DATA/secret.key\",\"utf8\").trim())))")" $ADMIN/api/tokens) == 403 ]]'
+check "CLI : jeton d API invalide refusé" '! RPM_TOKEN=rpm_faux0000000000000000000000000 cli host list >/dev/null 2>&1'
+check "CLI : lien d accès jusqu à une date précise" '[[ $(cli link create open.test.lan --label Prestataire --until +2d) == *"/.rpm-access/"* && $(cli link list open.test.lan) == *Prestataire* ]]'
+
+# Pics de trafic par hôte (historique de référence désactivé pour le test : RPM_HOST_SURGE_MIN_HISTORY=0)
+api POST /api/proxy-hosts '{"domains":"pic.test.lan","forwardHost":"127.0.0.1","forwardPort":9000}' >/dev/null
+PICID=$(idof proxy-hosts pic.test.lan)
+check "pics par hôte : réglages réservés aux administrateurs" '[[ $(curl -s -o /dev/null -w "%{http_code}" -b $JM $ADMIN/api/lockdown/hosts) == 403 ]]'
+check "pics par hôte : réglages enregistrés (limitation)" '[[ $(api PUT /api/lockdown/hosts "{\"action\":\"limit\",\"factor\":3,\"minReqPerMin\":12,\"limitRps\":1,\"minutes\":5}") == *"\"action\":\"limit\""* ]]'
+ip addr add $BE/32 dev lo 2>/dev/null; trap 'ip addr del 81.246.0.10/32 dev lo 2>/dev/null; '"${RESTORE:-true}" EXIT
+for i in $(seq 1 15); do from $BE pic.test.lan /p >/dev/null; done
+check "pic sur un hôte : limité seul, débit plafonné (429), autres hôtes et réseau local servis" 'for i in $(seq 1 30); do grep -q "zone=rpm_surge_h$PICID " $NG/proxy_host/$PICID.conf 2>/dev/null && break; sleep 1; done; sleep 1; [[ $(api GET /api/lockdown/hosts) == *"\"hostId\":$PICID"* ]] && c=$(for i in 1 2 3 4 5 6; do from $BE pic.test.lan /q; echo; done) && [[ $c == *429* && $(curl -s -o /dev/null -w "%{http_code}" --resolve pic.test.lan:80:127.0.0.1 http://pic.test.lan/l) == 200 && $(from $BE open.test.lan /x) == 200 ]] && ! grep -q rpm_surge $NG/proxy_host/$(idof proxy-hosts open.test.lan).conf'
+check "pic : journal d audit et badge de la liste des hôtes" '[[ $(api GET /api/audit) == *"hôte limité temporairement"* && $(api GET /api/proxy-hosts) == *"\"surgeLimitUntil\":\"20"* ]]'
+check "pic : levée manuelle, nginx régénéré" '[[ $(api DELETE /api/lockdown/hosts/$PICID) == *"\"limits\":[]"* ]] && ! grep -q rpm_surge $NG/ratelimit.conf'
+api PUT /api/lockdown/hosts '{"action":"alert","minReqPerMin":600,"factor":20}' >/dev/null
+ip addr del $BE/32 dev lo 2>/dev/null; trap "${RESTORE:-true}" EXIT
+
+# Échéance de l expiration programmée (contrôle toutes les 2 s pendant les tests)
+check "expiration atteinte : hôte désactivé, nginx régénéré, journal" 'for i in $(seq 1 90); do [[ ! -f $NG/proxy_host/$EXPID.conf ]] && break; sleep 1; done; sleep 1; [[ $(fld proxy-hosts/$EXPID enabled) == false && -n $(fld proxy-hosts/$EXPID autoDisabledAt) && ! -f $NG/proxy_host/$EXPID.conf && $(api GET /api/audit) == *"hôte proxy désactivé (expiration programmée)"* && $(curl -s $R --resolve exp.test.lan:80:127.0.0.1 http://exp.test.lan/e) != *"\"path\":\"/e\""* ]]'
+check "réactivation : la trace de l expiration disparaît" 'api POST /api/proxy-hosts/$EXPID/toggle >/dev/null; [[ $(fld proxy-hosts/$EXPID enabled) == true && -z $(fld proxy-hosts/$EXPID autoDisabledAt) ]]'
+pkill -f "openssl s_server -accept 961" 2>/dev/null
 
 echo "== Redémarrage : persistance"
 pkill -f 'node src/index.js'; sleep 0.5

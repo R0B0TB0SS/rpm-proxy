@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import { config } from './config.js';
 import { store } from './store.js';
 import { isActive as lockdownActive } from './lockdown.js';
+import { activeLimit, cfg as hostSurgeCfg } from './hostsurge.js';
 import * as notify from './notify.js';
 import { bannedList, SENSITIVE, SCANNERS } from './crowdsec.js';
 import { allEntries as blocklistEntries } from './blocklists.js';
@@ -690,12 +691,22 @@ export function rateCfg(h) {
   const login = r.loginPaths?.length ? { zone: `rpm_rlx_h${h.id}`, perMin: r.loginPerMin || 10, paths: r.loginPaths } : null;
   return { general, login };
 }
+let surgeIds = new Set(); // hôtes limités pour pic de trafic, figés par rateLimitConf()
 function rateLimitConf() {
   const g = { ...RL_DEFAULT, ...(store.settings.rateLimit || {}) };
   const l = ['# Limitation de débit (générée par RPM)', 'limit_req_status 429;', 'limit_req_log_level warn;'];
   l.push('geo $rpm_rl_exempt {', '    default 0;', ...exemptCidrs().map((c) => `    ${c} 1;`), '}');
   l.push('map $rpm_rl_exempt $rpm_rl_key {', '    default $binary_remote_addr;', '    1 "";', '}');
   l.push(`limit_req_zone $rpm_rl_key zone=rpm_rl_global:10m rate=${g.rps}r/s;`);
+  // Pic de trafic sur un hôte : débit total de l'hôte plafonné pendant la limitation (réseau local exempté)
+  const surged = store.data.proxyHosts.filter((h) => h.enabled !== false && activeLimit(h.id));
+  // Mêmes hôtes pour leurs blocs server (une limitation qui expire pendant la génération ne laisse pas
+  // de zone manquante, que nginx refuserait)
+  surgeIds = new Set(surged.map((h) => h.id));
+  if (surged.length) {
+    l.push('map $rpm_rl_exempt $rpm_surge_key {', '    default $server_name;', '    1 "";', '}');
+    for (const h of surged) l.push(`limit_req_zone $rpm_surge_key zone=rpm_surge_h${h.id}:1m rate=${hostSurgeCfg().limitRps}r/s;`);
+  }
   for (const h of store.data.proxyHosts) {
     if (h.enabled === false) continue;
     const c = rateCfg(h);
@@ -717,6 +728,7 @@ function rateLimitServerLines(h) {
   if (c.general) l.push(`limit_req zone=${c.general.zone} burst=${c.general.burst} nodelay;`);
   // Pages de connexion : quelques essais d'affilée, puis le rythme choisi (par minute)
   if (c.login) l.push(`limit_req zone=${c.login.zone} burst=3 nodelay;`);
+  if (surgeIds.has(h.id)) l.push(`limit_req zone=rpm_surge_h${h.id} burst=${hostSurgeCfg().limitRps * 2} nodelay; # pic de trafic : limitation temporaire`);
   return l.length ? ['# Limitation de débit', ...l] : [];
 }
 
@@ -823,6 +835,7 @@ export function renderDeadHost(h) {
 // Stream : avec un certificat, l'écoute TCP termine le TLS (comme NPM) puis transmet
 // le flux en clair à la destination. L'écoute UDP n'est jamais chiffrée.
 export function renderStream(s) {
+  if (s.sni?.enabled && s.sni.routes?.length) return renderSniStream(s);
   const ssl = s.tcp ? sslFor(s.certificateId) : null;
   const l = [`# Stream #${s.id}`];
   if (s.certificateId && s.tcp && !ssl) l.push('# ATTENTION : certificat introuvable sur le disque, stream servi sans TLS');
@@ -837,6 +850,23 @@ export function renderStream(s) {
     block(tcp, true);
     if (udp.length) block(udp, false);
   } else block([...tcp, ...udp], false);
+  return l.join('\n') + '\n';
+}
+
+// Routage SNI (passthrough) : nginx lit le nom de domaine annoncé dans le ClientHello TLS (ssl_preread)
+// sans déchiffrer, puis transmet la connexion intacte au service choisi, qui gère lui-même son TLS.
+// Chaque destination est un groupe « upstream » nommé : le nom est résolu au chargement, sans resolver.
+const upstreamAddr = (host, port) => `${host}:${port}`;
+export function renderSniStream(s) {
+  const id = `s${s.id}`;
+  const l = [`# Stream #${s.id} — routage SNI : TLS transmis sans être déchiffré`];
+  s.sni.routes.forEach((r, i) => l.push(`upstream rpm_sni_${id}_r${i + 1} {`, `    server ${upstreamAddr(r.forwardHost, r.forwardPort)};`, '}'));
+  l.push(`upstream rpm_sni_${id}_def {`, `    server ${upstreamAddr(s.forwardHost, s.forwardPort)};`, '}');
+  // « hostnames » : jokers *.exemple.fr acceptés ; un nom exact l'emporte sur un joker
+  l.push(`map $ssl_preread_server_name $rpm_sni_${id} {`, '    hostnames;', `    default rpm_sni_${id}_def;`);
+  s.sni.routes.forEach((r, i) => r.domains.forEach((d) => l.push(`    ${d} rpm_sni_${id}_r${i + 1};`)));
+  l.push('}');
+  l.push('server {', `    listen ${s.incomingPort};`, ...(ipv6 ? [`    listen [::]:${s.incomingPort};`] : []), '    ssl_preread on;', `    include ${D()}/crowdsec/stream-deny.conf;`, `    proxy_pass $rpm_sni_${id};`, '}');
   return l.join('\n') + '\n';
 }
 

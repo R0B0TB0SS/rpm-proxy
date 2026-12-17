@@ -139,6 +139,9 @@
         <a href="#/" class="brand"><span class="brand-icon">R</span><div><div class="brand-title">RPM</div><div class="brand-sub d-none d-sm-block">Robotboss Proxy Manager</div></div></a>
       </div>
       <div class="navbar-nav flex-row order-md-last">
+        <div class="nav-item me-2">
+          <a href="#" class="nav-link px-0" @click.prevent="openPalette()" title="Recherche rapide (Ctrl+K ou /)" aria-label="Recherche rapide"><i class="ti ti-search fs-2"></i></a>
+        </div>
         <div class="nav-item me-2" x-show="isAdmin()">
           <a href="#" class="nav-link px-0 lockdown-btn" :class="auth.lockdown &amp;&amp; 'is-active'" @click.prevent="openLockdown()" :title="auth.lockdown ? 'Mode urgence actif' : 'Mode urgence'"><i class="ti ti-urgent fs-2"></i></a>
         </div>
@@ -664,7 +667,7 @@
                       <td x-text="`${h.forwardScheme}://${h.forwardHost}:${h.forwardPort}`"></td>
                       <td><span :class="certClass(h.certificateId)" x-text="certLabel(h.certificateId)"></span></td>
                       <td><template x-if="accessListName(h.accessListId) &amp;&amp; canWrite()"><button type="button" class="badge bg-cyan-lt badge-link" title="Modifier la liste d'accès" @click="openAccessList(h.accessListId)"><i class="ti ti-lock me-1"></i><span x-text="accessListName(h.accessListId)"></span></button></template><template x-if="accessListName(h.accessListId) &amp;&amp; !canWrite()"><span class="badge bg-cyan-lt"><i class="ti ti-lock me-1"></i><span x-text="accessListName(h.accessListId)"></span></span></template><template x-if="!accessListName(h.accessListId)"><span class="text-secondary">Public</span></template></td>
-                      <td><span class="status" :class="h.enabled ? 'status-lime' : 'status-red'"><span class="status-dot status-dot-animated"></span><span x-text="h.enabled ? 'En ligne' : 'Hors ligne'"></span></span></td>
+                      <td><span class="status" :class="h.enabled ? 'status-lime' : 'status-red'"><span class="status-dot status-dot-animated"></span><span x-text="h.enabled ? 'En ligne' : 'Hors ligne'"></span></span><div class="small text-secondary mt-1 text-nowrap" x-show="h.disableAt" :title="'Désactivation programmée'"><i class="ti ti-clock-off me-1"></i><span x-text="'Fin : ' + fmtDate(h.disableAt)"></span></div><div class="small text-secondary mt-1 text-nowrap" x-show="!h.enabled &amp;&amp; h.autoDisabledAt" x-text="'Expiré le ' + fmtDate(h.autoDisabledAt)"></div><template x-if="h.surgeLimitUntil"><div class="small text-orange mt-1 text-nowrap" :title="'Pic de trafic : débit limité temporairement'"><i class="ti ti-gauge me-1"></i><span x-text="'Limité jusqu\'à ' + fmtTime(h.surgeLimitUntil)"></span></div></template></td>
                       <td class="text-end">
                         <span class="dropdown">
                           <button type="button" class="btn dropdown-toggle btn-action btn-sm px-1" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}'><i class="ti ti-dots-vertical fs-2"></i></button>
@@ -725,7 +728,7 @@
                       <td x-text="h.forwardScheme"></td>
                       <td><span class="badge domain-name" x-text="h.forwardDomain"></span></td>
                       <td><span :class="certClass(h.certificateId)" x-text="certLabel(h.certificateId)"></span></td>
-                      <td><span class="status" :class="h.enabled ? 'status-lime' : 'status-red'"><span class="status-dot status-dot-animated"></span><span x-text="h.enabled ? 'En ligne' : 'Hors ligne'"></span></span></td>
+                      <td><span class="status" :class="h.enabled ? 'status-lime' : 'status-red'"><span class="status-dot status-dot-animated"></span><span x-text="h.enabled ? 'En ligne' : 'Hors ligne'"></span></span><div class="small text-secondary mt-1 text-nowrap" x-show="h.disableAt" :title="'Désactivation programmée'"><i class="ti ti-clock-off me-1"></i><span x-text="'Fin : ' + fmtDate(h.disableAt)"></span></div><div class="small text-secondary mt-1 text-nowrap" x-show="!h.enabled &amp;&amp; h.autoDisabledAt" x-text="'Expiré le ' + fmtDate(h.autoDisabledAt)"></div><template x-if="h.surgeLimitUntil"><div class="small text-orange mt-1 text-nowrap" :title="'Pic de trafic : débit limité temporairement'"><i class="ti ti-gauge me-1"></i><span x-text="'Limité jusqu\'à ' + fmtTime(h.surgeLimitUntil)"></span></div></template></td>
                       <td class="text-end"><span class="dropdown">
                         <button type="button" class="btn dropdown-toggle btn-action btn-sm px-1" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}'><i class="ti ti-dots-vertical fs-2"></i></button>
                         <div class="dropdown-menu dropdown-menu-end">
@@ -776,10 +779,10 @@
                     <tr>
                       <td><span class="avatar avatar-sm rpm-avatar" :class="avatarColor(s.ownerName)" :title="s.ownerName"><span x-text="initials(s.ownerName)"></span><template x-if="s.ownerAvatar"><img :src="gravatar(s.ownerAvatar)" alt="" loading="lazy" referrerpolicy="no-referrer" @error="$el.remove()"></template></span></td>
                       <td><div class="font-weight-medium" x-text="s.incomingPort"></div><div class="text-secondary mt-1" x-text="'Création : ' + fmtDate(s.createdAt)"></div></td>
-                      <td x-text="`${s.forwardHost}:${s.forwardPort}`"></td>
+                      <td><template x-if="!s.sni?.enabled"><span x-text="`${s.forwardHost}:${s.forwardPort}`"></span></template><template x-if="s.sni?.enabled"><div><span class="badge bg-purple-lt me-1" title="Routage SNI : TLS transmis sans être déchiffré">SNI</span><span x-text="plural(s.sni.routes.length, 'route', 'routes')"></span><template x-for="r in s.sni.routes" :key="r.domains.join()"><div class="small text-secondary text-truncate"><span class="domain-name" x-text="r.domains.join(', ')"></span> → <span x-text="`${r.forwardHost}:${r.forwardPort}`"></span></div></template><div class="small text-secondary" x-text="`Autres → ${s.forwardHost}:${s.forwardPort}`"></div></div></template></td>
                       <td><template x-if="s.tcp"><span class="badge me-1">TCP</span></template><template x-if="s.udp"><span class="badge">UDP</span></template></td>
                       <td><span :class="s.tcp && cert(s.certificateId) ? certClass(s.certificateId) : 'text-secondary'" x-text="streamSslLabel(s)"></span></td>
-                      <td><span class="status" :class="s.enabled ? 'status-lime' : 'status-red'"><span class="status-dot status-dot-animated"></span><span x-text="s.enabled ? 'En ligne' : 'Hors ligne'"></span></span></td>
+                      <td><span class="status" :class="s.enabled ? 'status-lime' : 'status-red'"><span class="status-dot status-dot-animated"></span><span x-text="s.enabled ? 'En ligne' : 'Hors ligne'"></span></span><div class="small text-secondary mt-1 text-nowrap" x-show="s.disableAt" :title="'Désactivation programmée'"><i class="ti ti-clock-off me-1"></i><span x-text="'Fin : ' + fmtDate(s.disableAt)"></span></div><div class="small text-secondary mt-1 text-nowrap" x-show="!s.enabled &amp;&amp; s.autoDisabledAt" x-text="'Expiré le ' + fmtDate(s.autoDisabledAt)"></div><template x-if="s.surgeLimitUntil"><div class="small text-orange mt-1 text-nowrap" :title="'Pic de trafic : débit limité temporairement'"><i class="ti ti-gauge me-1"></i><span x-text="'Limité jusqu\'à ' + fmtTime(s.surgeLimitUntil)"></span></div></template></td>
                       <td class="text-end"><span class="dropdown">
                         <button type="button" class="btn dropdown-toggle btn-action btn-sm px-1" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}'><i class="ti ti-dots-vertical fs-2"></i></button>
                         <div class="dropdown-menu dropdown-menu-end">
@@ -832,7 +835,7 @@
                         <div class="text-secondary mt-1" x-text="'Création : ' + fmtDate(h.createdAt)"></div>
                       </td>
                       <td><span :class="certClass(h.certificateId)" x-text="certLabel(h.certificateId)"></span></td>
-                      <td><span class="status" :class="h.enabled ? 'status-lime' : 'status-red'"><span class="status-dot status-dot-animated"></span><span x-text="h.enabled ? 'En ligne' : 'Hors ligne'"></span></span></td>
+                      <td><span class="status" :class="h.enabled ? 'status-lime' : 'status-red'"><span class="status-dot status-dot-animated"></span><span x-text="h.enabled ? 'En ligne' : 'Hors ligne'"></span></span><div class="small text-secondary mt-1 text-nowrap" x-show="h.disableAt" :title="'Désactivation programmée'"><i class="ti ti-clock-off me-1"></i><span x-text="'Fin : ' + fmtDate(h.disableAt)"></span></div><div class="small text-secondary mt-1 text-nowrap" x-show="!h.enabled &amp;&amp; h.autoDisabledAt" x-text="'Expiré le ' + fmtDate(h.autoDisabledAt)"></div><template x-if="h.surgeLimitUntil"><div class="small text-orange mt-1 text-nowrap" :title="'Pic de trafic : débit limité temporairement'"><i class="ti ti-gauge me-1"></i><span x-text="'Limité jusqu\'à ' + fmtTime(h.surgeLimitUntil)"></span></div></template></td>
                       <td class="text-end"><span class="dropdown">
                         <button type="button" class="btn dropdown-toggle btn-action btn-sm px-1" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}'><i class="ti ti-dots-vertical fs-2"></i></button>
                         <div class="dropdown-menu dropdown-menu-end">
@@ -2113,6 +2116,16 @@
                         </div>
                       </div>
                     </template>
+                    <div class="mb-3 mt-2">
+                      <label class="form-label">Désactivation programmée</label>
+                      <div class="input-group">
+                        <span class="input-group-text"><i class="ti ti-clock-off"></i></span>
+                        <input type="datetime-local" class="form-control" x-model="modal.data._disableAt" :min="nowLocalInput()" aria-label="Date et heure de désactivation">
+                        <button type="button" class="btn" x-show="modal.data._disableAt" @click="modal.data._disableAt = ''">Retirer</button>
+                      </div>
+                      <small class="form-hint">Facultatif. À cette date et cette heure, RPM le désactive automatiquement (service ouvert pour un événement, un test, un prestataire).</small>
+                      <div class="small text-secondary mt-1" x-show="!modal.data.enabled &amp;&amp; modal.data.autoDisabledAt" x-text="'Désactivé automatiquement le ' + fmtDate(modal.data.autoDisabledAt)"></div>
+                    </div>
                   </div>
 
                   <!-- Emplacements personnalisés -->
@@ -2431,24 +2444,48 @@
                   <div x-show="modal.tab === 'details'">
                     <div class="mb-3"><label class="form-label required">Port d'entrée</label><input type="number" min="1" max="65535" class="form-control" x-model.number="modal.data.incomingPort"></div>
                     <div class="row">
-                      <div class="col-sm-8 mb-3"><label class="form-label required">Hôte de destination</label><input type="text" class="form-control" x-model="modal.data.forwardHost" placeholder="192.168.1.20"></div>
+                      <div class="col-sm-8 mb-3"><label class="form-label required" x-text="modal.data.sni.enabled ? 'Destination par défaut' : 'Hôte de destination'"></label><input type="text" class="form-control" x-model="modal.data.forwardHost" placeholder="192.168.1.20"></div>
                       <div class="col-sm-4 mb-3"><label class="form-label required">Port de destination</label><input type="number" min="1" max="65535" class="form-control" x-model.number="modal.data.forwardPort"></div>
                     </div>
                     <h4 class="py-2">Protocoles</h4>
                     <div class="divide-y">
                       <label class="row"><span class="col">TCP</span><span class="col-auto"><label class="form-check form-check-single form-switch"><input class="form-check-input" type="checkbox" x-model="modal.data.tcp"></label></span></label>
-                      <label class="row"><span class="col">UDP</span><span class="col-auto"><label class="form-check form-check-single form-switch"><input class="form-check-input" type="checkbox" x-model="modal.data.udp"></label></span></label>
+                      <label class="row"><span class="col">UDP</span><span class="col-auto"><label class="form-check form-check-single form-switch"><input class="form-check-input" type="checkbox" x-model="modal.data.udp" :disabled="modal.data.sni.enabled"></label></span></label>
+                    </div>
+                    <h4 class="py-2 mt-2">Routage SNI</h4>
+                    <label class="row mb-2"><span class="col">Router selon le nom de domaine<div class="text-secondary small fw-normal">nginx lit le nom annoncé par le client TLS, sans déchiffrer, et transmet la connexion au service choisi, qui gère lui-même son certificat.</div></span><span class="col-auto"><label class="form-check form-check-single form-switch"><input class="form-check-input" type="checkbox" x-model="modal.data.sni.enabled" @change="if (modal.data.sni.enabled) { modal.data.udp = false; modal.data.tcp = true; modal.data.certificateId = ''; if (!modal.data.sni.routes.length) modal.data.sni.routes.push({ domainsText: '', forwardHost: '', forwardPort: 443, _k: Math.random() }) }"></label></span></label>
+                    <div x-show="modal.data.sni.enabled">
+                      <template x-for="(r, i) in modal.data.sni.routes" :key="r._k">
+                        <div class="row g-2 mb-2 align-items-end">
+                          <div class="col-sm-5"><label class="form-label" x-show="i === 0">Noms de domaine</label><input type="text" class="form-control" x-model="r.domainsText" placeholder="app.exemple.fr, *.exemple.fr" aria-label="Noms de domaine"></div>
+                          <div class="col"><label class="form-label" x-show="i === 0">Destination</label><input type="text" class="form-control" x-model="r.forwardHost" placeholder="192.168.1.30" aria-label="Hôte de destination"></div>
+                          <div class="col-4 col-sm-2"><label class="form-label" x-show="i === 0">Port</label><input type="number" min="1" max="65535" class="form-control" x-model.number="r.forwardPort" aria-label="Port de destination"></div>
+                          <div class="col-auto"><button type="button" class="btn btn-icon btn-ghost-danger" title="Supprimer la route" aria-label="Supprimer la route" @click="modal.data.sni.routes.splice(i, 1)"><i class="ti ti-trash"></i></button></div>
+                        </div>
+                      </template>
+                      <button type="button" class="btn btn-sm" @click="modal.data.sni.routes.push({ domainsText: '', forwardHost: '', forwardPort: 443, _k: Math.random() })"><i class="ti ti-plus me-1"></i>Ajouter une route</button>
+                      <div class="form-hint mt-2">Les connexions sans nom reconnu (ou sans SNI) vont à l'hôte et au port de destination ci-dessus. Le port d'entrée ne peut pas être 443, déjà utilisé par les hôtes HTTPS de RPM.</div>
+                    </div>
+                    <div class="mb-3 mt-2">
+                      <label class="form-label">Désactivation programmée</label>
+                      <div class="input-group">
+                        <span class="input-group-text"><i class="ti ti-clock-off"></i></span>
+                        <input type="datetime-local" class="form-control" x-model="modal.data._disableAt" :min="nowLocalInput()" aria-label="Date et heure de désactivation">
+                        <button type="button" class="btn" x-show="modal.data._disableAt" @click="modal.data._disableAt = ''">Retirer</button>
+                      </div>
+                      <small class="form-hint">Facultatif. À cette date et cette heure, RPM le désactive automatiquement (service ouvert pour un événement, un test, un prestataire).</small>
+                      <div class="small text-secondary mt-1" x-show="!modal.data.enabled &amp;&amp; modal.data.autoDisabledAt" x-text="'Désactivé automatiquement le ' + fmtDate(modal.data.autoDisabledAt)"></div>
                     </div>
                   </div>
                   <div x-show="modal.tab === 'ssl'">
                     <div class="mb-3">
                       <label class="form-label">Certificat SSL</label>
-                      <select class="form-select" x-model.number="modal.data.certificateId" :disabled="!modal.data.tcp">
+                      <select class="form-select" x-model.number="modal.data.certificateId" :disabled="!modal.data.tcp || modal.data.sni.enabled">
                         <option value="">Aucun certificat — flux transmis tel quel</option>
                         <option value="new">+ Demander un nouveau certificat Let's Encrypt</option>
                         <template x-for="c in certificates" :key="c.id"><option :value="c.id" :selected="c.id === modal.data.certificateId" x-text="`${c.niceName} — ${providerLabel(c)}`"></option></template>
                       </select>
-                      <small class="form-hint">RPM déchiffre le TLS et transmet en clair.</small>
+                      <small class="form-hint" x-text="modal.data.sni.enabled ? 'Routage SNI actif : le TLS est transmis sans être déchiffré, aucun certificat ici.' : 'RPM déchiffre le TLS et transmet en clair.'"></small>
                     </div>
                     <template x-if="modal.data.certificateId === 'new'">
                       <div class="new-cert-box mb-3">
@@ -2696,9 +2733,10 @@
             <!-- Nouveau lien -->
             <form class="row g-2 align-items-end mb-4 w" @submit.prevent="createLink()" x-show="linksModal.compatible">
               <div class="col-md-4"><label class="form-label">Pour qui ?</label><input type="text" class="form-control" maxlength="80" x-model="linksModal.form.label" placeholder="Marie, le plombier…" required></div>
-              <div class="col-6 col-md-3"><label class="form-label">Durée</label><select class="form-select" x-model.number="linksModal.form.hours"><option :value="1">1 heure</option><option :value="24">24 heures</option><option :value="72">3 jours</option><option :value="168">7 jours</option><option :value="720">30 jours</option></select></div>
+              <div class="col-6 col-md-3"><label class="form-label">Durée</label><select class="form-select" x-model.number="linksModal.form.hours"><option :value="1">1 heure</option><option :value="24">24 heures</option><option :value="72">3 jours</option><option :value="168">7 jours</option><option :value="720">30 jours</option><option :value="0">Date précise…</option></select></div>
               <div class="col-6 col-md-3"><label class="form-label">Appareils</label><select class="form-select" x-model.number="linksModal.form.maxUses"><option :value="1">1 appareil</option><option :value="2">2 appareils</option><option :value="5">5 appareils</option><option :value="0">Illimité</option></select></div>
               <div class="col-md-2"><button class="btn btn-accent w-100" type="submit" :disabled="busy"><i class="ti ti-plus me-1"></i>Créer</button></div>
+              <div class="col-md-7" x-show="linksModal.form.hours === 0"><label class="form-label">Fin de l'accès</label><input type="datetime-local" class="form-control" x-model="linksModal.form.until" :min="nowLocalInput()" :required="linksModal.form.hours === 0"><small class="form-hint">Le lien cesse de fonctionner à cette date et cette heure (90 jours au plus).</small></div>
             </form>
             <!-- Liste -->
             <div class="table-responsive">
@@ -2818,6 +2856,35 @@
 </template>
 
 <!-- Mode urgence -->
+<!-- Recherche rapide (Ctrl+K ou /) -->
+<template x-if="palette">
+  <div>
+    <div class="modal modal-blur d-block palette" tabindex="-1" @mousedown.self="palette = null">
+      <div class="modal-dialog modal-lg palette-dialog">
+        <div class="modal-content">
+          <div class="palette-head">
+            <i class="ti ti-search text-secondary"></i>
+            <input id="palette-input" type="text" class="form-control border-0 shadow-none" autocomplete="off" spellcheck="false" placeholder="Domaine, IP amont, tag, certificat, port…" aria-label="Recherche rapide" x-model="palette.q" @input="palette.sel = 0" @keydown="paletteKey($event)">
+            <kbd class="d-none d-sm-inline">Échap</kbd>
+          </div>
+          <div class="palette-list">
+            <div class="text-secondary small px-3 py-2" x-show="palette.loading">Chargement…</div>
+            <template x-for="(r, i) in paletteResults()" :key="r.kind + r.route + (r.id ?? '')">
+              <a href="#" class="palette-item" :class="i === palette.sel &amp;&amp; 'active'" @mouseenter="palette.sel = i" @click.prevent="paletteGo(r)">
+                <i class="ti fs-2" :class="r.icon"></i>
+                <div class="flex-fill text-truncate"><div class="text-truncate"><span class="fw-medium" x-text="r.title"></span><span class="badge bg-secondary-lt ms-2" x-show="r.off">désactivé</span></div><div class="small text-secondary text-truncate" x-show="r.sub" x-text="r.sub"></div></div>
+                <span class="small text-secondary text-nowrap" x-text="r.type"></span>
+              </a>
+            </template>
+            <div class="text-secondary small px-3 py-3" x-show="!palette.loading &amp;&amp; palette.q.trim() &amp;&amp; !paletteResults().length">Aucun résultat.</div>
+          </div>
+          <div class="palette-foot small text-secondary"><span><kbd>↑</kbd> <kbd>↓</kbd> choisir</span><span><kbd>Entrée</kbd> ouvrir</span><span><kbd>Ctrl</kbd>+<kbd>K</kbd> ou <kbd>/</kbd> rechercher</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-backdrop show"></div>
+  </div>
+</template>
 <template x-if="lockdownModal">
   <div>
     <div class="modal modal-blur d-block" tabindex="-1" @mousedown.self="lockdownModal = null">
@@ -2858,6 +2925,32 @@
               <div><span class="text-secondary">Moyenne par minute :</span> <strong x-text="`${Math.round(lockdownModal.measure?.baseline.req ?? 0)} req · ${fmtSize(lockdownModal.measure?.baseline.bytes ?? 0)}`"></strong></div>
               <div class="text-secondary" x-text="lockdownModal.measure?.armed ? 'Surveillance active' : `En apprentissage (${lockdownModal.measure?.historyMinutes ?? 0}/30 min)`"></div>
             </div>
+            <hr class="my-3">
+            <h4 class="mb-1">Pics de trafic par hôte</h4>
+            <p class="text-secondary small">Un seul hôte proxy reçoit soudain bien plus de requêtes ou de volume que d'habitude (comparé à sa propre moyenne de l'heure précédente) : alerte, ou limitation de cet hôte seul. Le reste du proxy n'est pas touché, le réseau local jamais limité.</p>
+            <template x-if="lockdownModal.hosts">
+              <div>
+                <label class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" x-model="lockdownModal.hosts.settings.enabled"><span class="form-check-label">Surveiller chaque hôte</span></label>
+                <div class="row g-2" :class="!lockdownModal.hosts.settings.enabled &amp;&amp; 'opacity-50'">
+                  <div class="col-12"><label class="form-label">En cas de pic</label><select class="form-select" x-model="lockdownModal.hosts.settings.action"><option value="alert">Alerte seulement (journal et notifications)</option><option value="limit">Limiter temporairement l'hôte</option></select></div>
+                  <div class="col-6 col-md-4"><label class="form-label">Multiplicateur</label><div class="input-group"><span class="input-group-text">×</span><input type="number" min="3" max="100" class="form-control" x-model.number="lockdownModal.hosts.settings.factor"></div></div>
+                  <div class="col-6 col-md-4"><label class="form-label">Durée (min)</label><input type="number" min="5" max="1440" class="form-control" x-model.number="lockdownModal.hosts.settings.minutes"></div>
+                  <div class="col-6 col-md-4"><label class="form-label">Requêtes/min</label><input type="number" min="10" class="form-control" x-model.number="lockdownModal.hosts.settings.minReqPerMin"></div>
+                  <div class="col-6 col-md-4"><label class="form-label">Mo/min</label><input type="number" min="1" class="form-control" x-model.number="lockdownModal.hosts.settings.minMbPerMin"></div>
+                  <div class="col-12 col-md-4" x-show="lockdownModal.hosts.settings.action === 'limit'"><label class="form-label">Débit limité</label><div class="input-group"><input type="number" min="1" max="10000" class="form-control" x-model.number="lockdownModal.hosts.settings.limitRps"><span class="input-group-text">req/s</span></div></div>
+                </div>
+                <div class="form-hint mb-2" x-text="`Pic : la dernière minute d'un hôte dépasse ×${lockdownModal.hosts.settings.factor} sa moyenne ET au moins ${lockdownModal.hosts.settings.minReqPerMin} requêtes ou ${lockdownModal.hosts.settings.minMbPerMin} Mo.` + (lockdownModal.hosts.settings.action === 'limit' ? ` L'hôte est alors plafonné à ${lockdownModal.hosts.settings.limitRps} requêtes/s au total (au-delà : 429) pendant ${lockdownModal.hosts.settings.minutes} min.` : '')"></div>
+                <template x-for="l in lockdownModal.hosts.limits" :key="l.hostId">
+                  <div class="alert alert-warning py-2 d-flex align-items-center gap-2 mb-2"><i class="ti ti-gauge"></i><div class="flex-fill small"><b x-text="l.name"></b> limité jusqu'à <span x-text="fmtTime(l.until)"></span><div class="text-secondary" x-show="l.reason" x-text="l.reason"></div></div><button type="button" class="btn btn-sm" @click="liftHostLimit(l)">Lever</button></div>
+                </template>
+                <div class="table-responsive" x-show="lockdownModal.hosts.top.length">
+                  <table class="table table-sm table-vcenter mb-0 small">
+                    <thead><tr><th>Hôte</th><th class="text-end">Dernière minute</th><th class="text-end">Moyenne/min</th></tr></thead>
+                    <tbody><template x-for="t in lockdownModal.hosts.top" :key="t.id"><tr><td class="domain-name text-truncate" x-text="t.name"></td><td class="text-end text-nowrap" x-text="`${t.current.req} req · ${fmtSize(t.current.bytes)}`"></td><td class="text-end text-nowrap" x-text="`${Math.round(t.baseline.req)} req · ${fmtSize(t.baseline.bytes)}`"></td></tr></template></tbody>
+                  </table>
+                </div>
+              </div>
+            </template>
           </div>
           <div class="modal-footer"><button type="button" class="btn" @click="lockdownModal = null">Fermer</button><button type="button" class="btn btn-accent ms-auto" @click="saveSurge()">Enregistrer</button></div>
         </div>

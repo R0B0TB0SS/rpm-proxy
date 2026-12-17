@@ -18,6 +18,8 @@ export const EVENTS = [
   { key: 'cert.failed', group: 'certs', label: 'Échec d\'obtention ou de renouvellement d\'un certificat', severity: 'critical', def: true },
   { key: 'cert.expiring', group: 'certs', label: 'Certificat qui expire dans moins de 14 jours', severity: 'warning', def: true },
   { key: 'cert.obtained', group: 'certs', label: 'Certificat obtenu ou renouvelé', severity: 'info', def: false },
+  { key: 'host.spike', group: 'system', label: 'Pic de trafic sur un hôte (alerte ou limitation temporaire)', severity: 'warning', def: true },
+  { key: 'host.expired', group: 'system', label: 'Hôte ou stream désactivé automatiquement (expiration programmée)', severity: 'info', def: true },
   { key: 'update.available', group: 'system', label: 'Nouvelle version de RPM publiée', severity: 'info', def: true },
   { key: 'update.result', group: 'system', label: 'Mise à jour installée ou annulée (retour arrière)', severity: 'warning', def: true },
   { key: 'nginx.failed', group: 'system', label: 'Configuration nginx refusée (ancienne configuration conservée)', severity: 'critical', def: true },
@@ -143,6 +145,8 @@ function fromAudit(e) {
     const u = store.data.users.find((x) => x.email === e.user);
     if ((u?.role || 'admin') === 'admin') emit('login.admin', { title: 'Connexion d\'un administrateur', message: `${e.user} (${d})` });
   } else if (a === 'client bloqué') emit('crowdsec.ban', { message: d });
+  else if (a.endsWith('désactivé (expiration programmée)')) emit('host.expired', { title: 'Désactivation programmée', message: `${a.charAt(0).toUpperCase() + a.slice(1)} : ${d}` });
+  else if (a.startsWith('pic de trafic')) emit('host.spike', { title: a.charAt(0).toUpperCase() + a.slice(1), message: d });
   else if (a === 'certificat obtenu') emit('cert.obtained', { title: 'Certificat obtenu', message: d });
   if (!a.startsWith('notification')) emit('audit.all', { title: a.charAt(0).toUpperCase() + a.slice(1), message: `${d}${d ? '\n' : ''}Par : ${e.user}` });
 }

@@ -1,5 +1,13 @@
 # Nouveautés de RPM
 
+## 0.7.15 — Routage SNI, expirations programmées, pics par hôte, ligne de commande, recherche rapide
+- **Routage SNI (streams TCP)** : un seul port pour plusieurs services qui gèrent eux-mêmes leur TLS. nginx lit le nom de domaine annoncé par le client (`ssl_preread`), sans déchiffrer, et transmet la connexion au service de la route (noms exacts ou jokers `*.exemple.fr`) ; les autres connexions vont à la destination par défaut. Fenêtre d'un stream → Détails → « Routage SNI »
+- **Expirations programmées** : désactivation automatique d'un hôte (proxy, redirection, 404) ou d'un stream à une date et une heure précises (événement, test, prestataire). Journal d'audit, notification « Hôte ou stream désactivé automatiquement », « Fin : … » puis « Expiré le … » dans les listes. Les liens d'accès temporaires acceptent aussi une date précise (« Date précise… », 90 jours au plus)
+- **Pics de trafic par hôte** (fenêtre Mode urgence) : si un seul hôte reçoit soudain ×20 ses requêtes ou son volume habituels, alerte (par défaut) ou limitation temporaire de cet hôte seul (débit total plafonné, 429 au-delà), sans toucher au reste du proxy ni au réseau local. Levée automatique ou bouton « Lever » ; nouvelle notification « Pic de trafic sur un hôte »
+- **Ligne de commande pour les scripts et l'infrastructure as code** : `rpm-proxy host list|show|enable|disable|toggle|expire`, `rpm-proxy stream …`, `rpm-proxy cert list|renew`, `rpm-proxy link list|create|revoke`, `rpm-proxy export` (configuration complète en JSON, sans secret). Sortie `--json`, codes de retour exploitables, et sur une autre machine adresse du panel et jeton d'API (`RPM_URL`, `RPM_TOKEN`). Les actions passent par le service (nginx vérifié et rechargé) et sont inscrites au journal d'audit
+- **Recherche rapide** : `Ctrl+K` (ou `/`, ou la loupe en haut) puis un domaine, une IP amont, un tag, un port ou un certificat ; Entrée ouvre directement l'élément
+- API : `POST /api/<hôtes|streams>/<id>/schedule`, `GET /api/export`, `GET|PUT /api/lockdown/hosts`, `POST|DELETE /api/lockdown/hosts/<id>`
+
 ## 0.7.14c
 - Commande `rpm-proxy` : elle est maintenant trouvée partout, y compris dans la console Proxmox ou après `pct enter`, où elle répondait « command not found ». L'installation et chaque mise à jour ajoutent un lien `/usr/bin/rpm-proxy`
 

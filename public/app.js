@@ -1,5 +1,5 @@
 // Interface RPM — mise en page calquée sur Nginx Proxy Manager 2.17 (Tabler), pilotée par Alpine.js
-const VERSION = '0.7.14c';
+const VERSION = '0.7.15';
 
 const blank = {
   proxy: () => ({ domains: [], forwardScheme: 'http', forwardHost: '', forwardPort: 80, certificateId: '', accessListId: '', sslForced: false, http2: false, hsts: false, hstsSubdomains: false, websockets: false, blockExploits: false, cachingEnabled: false, advancedConfig: '', locations: [], enabled: true, geo: { mode: 'off', countries: [] }, forwardAuth: { enabled: false, provider: 'authentik', url: '', excludePaths: [] } }),
@@ -130,6 +130,7 @@ window.rpmApp = () => ({
   modal: null,
   confirmBox: null,
   lockdownModal: null,
+  palette: null, // recherche rapide (Ctrl+K ou /)
   ctState: null,
   notifyState: null,
   hookForm: null,
@@ -174,6 +175,20 @@ window.rpmApp = () => ({
     this.applyTheme();
     this.setupPwa();
     window.addEventListener('hashchange', () => this.onRoute());
+    // Recherche rapide : Ctrl+K (⌘K) partout, « / » hors d'un champ de saisie
+    window.addEventListener('keydown', (e) => {
+      if (!this.auth.authenticated || this.auth.mfaSetupRequired) return;
+      const t = e.target;
+      const typing = t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (this.palette) this.palette = null;
+        else this.openPalette();
+      } else if (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !this.palette && !this.modal) {
+        e.preventDefault();
+        this.openPalette();
+      }
+    });
     await this.refreshAuth();
     this.ready = true;
     this.onRoute();
@@ -285,6 +300,12 @@ window.rpmApp = () => ({
       await this.fetchRoute(r);
     } finally {
       this.loaded[r] = true;
+    }
+    // Recherche rapide : élément à ouvrir une fois sa page chargée
+    if (this._afterLoad?.route === r && this.route === r) {
+      const fn = this._afterLoad.fn;
+      this._afterLoad = null;
+      fn();
     }
     this.startCsTimer();
     if (r !== 'crowdsec') this.refreshCsCount();
@@ -539,7 +560,8 @@ window.rpmApp = () => ({
     try {
       const r = await this.api('GET', '/api/lockdown');
       const st = await this.api('GET', '/api/settings').catch(() => null);
-      this.lockdownModal = { state: r, minutes: 60, surge: { ...r.surge.settings }, measure: r.surge, local: !st || this.isLocalIp(st.client?.ip, st.client?.country) };
+      const hosts = await this.api('GET', '/api/lockdown/hosts').catch(() => null);
+      this.lockdownModal = { state: r, minutes: 60, surge: { ...r.surge.settings }, measure: r.surge, hosts: hosts && { ...hosts, settings: { ...hosts.settings } }, local: !st || this.isLocalIp(st.client?.ip, st.client?.country) };
     } catch (e) {
       this.toast(e.message, true);
     }
@@ -565,8 +587,87 @@ window.rpmApp = () => ({
   async saveSurge() {
     try {
       const r = await this.api('PUT', '/api/lockdown/settings', this.lockdownModal.surge);
-      this.lockdownModal = { ...this.lockdownModal, state: r, measure: r.surge, surge: { ...r.surge.settings } };
-      this.toast('Déclenchement automatique enregistré');
+      const hosts = this.lockdownModal.hosts ? await this.api('PUT', '/api/lockdown/hosts', this.lockdownModal.hosts.settings) : null;
+      this.lockdownModal = { ...this.lockdownModal, state: r, measure: r.surge, surge: { ...r.surge.settings }, hosts: hosts && { ...hosts, settings: { ...hosts.settings } } };
+      this.toast('Réglages enregistrés');
+    } catch (e) {
+      this.toast(e.message, true);
+    }
+  },
+  // ------------------------------ Recherche rapide ------------------------------
+  async openPalette() {
+    this.palette = { q: '', sel: 0, loading: true, index: [] };
+    this.$nextTick(() => document.getElementById('palette-input')?.focus());
+    const get = (u) => this.api('GET', u).catch(() => []);
+    const [proxy, redirect, dead, streams, certs, access] = await Promise.all(['/api/proxy-hosts', '/api/redirection-hosts', '/api/dead-hosts', '/api/streams', '/api/certificates', '/api/access-lists'].map(get));
+    if (!this.palette) return;
+    const idx = [];
+    const add = (o) => idx.push({ ...o, hay: o.terms.filter(Boolean).join(' ').toLowerCase() });
+    for (const h of proxy) add({ kind: 'proxy', route: 'proxy-hosts', id: h.id, icon: 'ti-bolt', type: 'Hôte proxy', title: h.domains.join(', '), sub: `→ ${h.forwardScheme}://${h.forwardHost}:${h.forwardPort}${(h.tags || []).length ? ` · ${h.tags.join(', ')}` : ''}`, off: !h.enabled, terms: [...h.domains, h.forwardHost, `${h.forwardHost}:${h.forwardPort}`, ...(h.tags || []), ...(h.locations || []).map((l) => l.forwardHost)] });
+    for (const h of redirect) add({ kind: 'redirect', route: 'redirection-hosts', id: h.id, icon: 'ti-arrows-cross', type: 'Redirection', title: h.domains.join(', '), sub: `→ ${h.forwardDomain}`, off: !h.enabled, terms: [...h.domains, h.forwardDomain] });
+    for (const h of dead) add({ kind: 'dead', route: 'dead-hosts', id: h.id, icon: 'ti-bolt-off', type: 'Hôte 404', title: h.domains.join(', '), sub: '404', off: !h.enabled, terms: h.domains });
+    for (const x of streams) add({ kind: 'stream', route: 'streams', id: x.id, icon: 'ti-disc', type: 'Stream', title: `Port ${x.incomingPort}`, sub: `→ ${x.forwardHost}:${x.forwardPort}${x.sni?.enabled ? ` · SNI : ${x.sni.routes.flatMap((r) => r.domains).join(', ')}` : ''}`, off: !x.enabled, terms: [String(x.incomingPort), `port ${x.incomingPort}`, x.forwardHost, `${x.forwardHost}:${x.forwardPort}`, ...(x.sni?.routes || []).flatMap((r) => [...r.domains, r.forwardHost])] });
+    for (const c of certs) add({ kind: 'cert', route: 'certificates', id: c.id, icon: 'ti-shield', type: 'Certificat', title: c.niceName || c.domains.join(', '), sub: `${c.domains.join(', ')} · expire le ${this.fmtDate(c.expiresAt)}`, terms: [c.niceName, ...c.domains], search: c.domains[0] || c.niceName });
+    for (const a of access) add({ kind: 'access', route: 'access-lists', id: a.id, icon: 'ti-lock', type: "Liste d'accès", title: a.name, sub: `${(a.clients || []).length} règle(s) IP`, terms: [a.name, ...(a.clients || []).map((c) => c.address)] });
+    // Pages du panel
+    const pages = [['dashboard', 'Tableau de bord', 'ti-home'], ['crowdsec', 'CrowdSec', 'ti-shield-bolt'], ['audit-log', "Journaux d'audit", 'ti-book'], ['logs', 'Journaux', 'ti-file-text'], ...(this.isAdmin() ? [['users', 'Utilisateurs', 'ti-user'], ['settings', 'Paramètres', 'ti-settings']] : [])];
+    for (const [route, title, icon] of pages) add({ kind: 'page', route, icon, type: 'Page', title, sub: '', terms: [title, route] });
+    this.palette.index = idx;
+    this.palette.loading = false;
+  },
+  paletteResults() {
+    const p = this.palette;
+    if (!p) return [];
+    const q = p.q.trim().toLowerCase();
+    if (!q) return p.index.filter((x) => x.kind !== 'page').slice(0, 8);
+    const words = q.split(/\s+/);
+    return p.index
+      .filter((x) => words.every((w) => x.hay.includes(w)))
+      .map((x) => ({ x, score: (x.title.toLowerCase().startsWith(q) ? 0 : x.hay.split(' ').some((t) => t.startsWith(q)) ? 1 : 2) + (x.kind === 'page' ? 0.5 : 0) + (x.off ? 0.1 : 0) }))
+      .sort((a, b) => a.score - b.score || a.x.title.localeCompare(b.x.title))
+      .slice(0, 20)
+      .map((r) => r.x);
+  },
+  paletteKey(e) {
+    const n = this.paletteResults().length;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      this.palette.sel = n ? (this.palette.sel + 1) % n : 0;
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      this.palette.sel = n ? (this.palette.sel - 1 + n) % n : 0;
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const r = this.paletteResults()[this.palette.sel];
+      if (r) this.paletteGo(r);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      this.palette = null;
+    }
+  },
+  // Ouvre la page de l'élément, puis sa fiche (droit d'écriture) ou la liste filtrée sur lui
+  paletteGo(r) {
+    const term = r.search || r.title.split(',')[0];
+    this.palette = null;
+    const then = () => {
+      if (r.kind === 'page') return;
+      const lists = { proxy: this.proxyHosts, redirect: this.redirectionHosts, dead: this.deadHosts, stream: this.streams, access: this.accessLists };
+      const item = lists[r.kind]?.find((x) => x.id === r.id);
+      if (item && this.canWrite()) this.open(r.kind, item);
+      else this.search = r.kind === 'stream' ? String(item?.incomingPort ?? '') : term;
+    };
+    if (this.route === r.route && this.loaded[r.route]) then();
+    else {
+      this._afterLoad = { route: r.route, fn: then };
+      location.hash = `#/${r.route}`;
+    }
+  },
+  async liftHostLimit(l) {
+    try {
+      const hosts = await this.api('DELETE', `/api/lockdown/hosts/${l.hostId}`);
+      this.lockdownModal.hosts = { ...hosts, settings: this.lockdownModal.hosts.settings };
+      this.toast(`Limitation levée : ${l.name}`);
+      if (this.route === 'proxy-hosts') await this.load('proxy-hosts');
     } catch (e) {
       this.toast(e.message, true);
     }
@@ -816,6 +917,25 @@ window.rpmApp = () => ({
   },
   fmtDate(d) {
     return d ? new Date(d).toLocaleString(LOCALE(), { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+  },
+  // Heure seule aujourd'hui, date et heure sinon
+  fmtTime(d) {
+    if (!d) return '—';
+    const t = new Date(d);
+    return t.toDateString() === new Date().toDateString() ? t.toLocaleTimeString(LOCALE(), { hour: '2-digit', minute: '2-digit' }) : this.fmtDate(d);
+  },
+  // Champ « date et heure » (datetime-local, heure du navigateur) ↔ date ISO
+  toLocalInput(iso) {
+    if (!iso) return '';
+    const t = new Date(iso);
+    const p = (n) => String(n).padStart(2, '0');
+    return `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())}T${p(t.getHours())}:${p(t.getMinutes())}`;
+  },
+  fromLocalInput(v) {
+    return v ? new Date(v).toISOString() : null;
+  },
+  nowLocalInput() {
+    return this.toLocalInput(new Date(Date.now() + 120e3).toISOString());
   },
   daysLeft(d) {
     return d ? Math.floor((Date.parse(d) - Date.now()) / 86400e3) : null;
@@ -1648,6 +1768,10 @@ window.rpmApp = () => ({
                 const fa = data.forwardAuth || {};
         data.forwardAuth = { enabled: !!fa.enabled, provider: fa.provider || 'authentik', url: fa.url || '', excludePaths: fa.excludePaths || [], excludePathsText: (fa.excludePaths || []).join('\n') };
       }
+      // Désactivation programmée (champ date et heure du navigateur)
+      if (['proxy', 'redirect', 'dead', 'stream'].includes(kind)) data._disableAt = this.toLocalInput(data.disableAt);
+      // Routage SNI d'un stream : nom de domaine → destination (TLS transmis sans être déchiffré)
+      if (kind === 'stream') data.sni = { enabled: !!data.sni?.enabled, routes: (data.sni?.routes || []).map((r) => ({ domainsText: r.domains.join(', '), forwardHost: r.forwardHost, forwardPort: r.forwardPort, _k: Math.random() })) };
       // Nouveau certificat demandé depuis l'onglet SSL
       data._newCert = { domains: '', keyType: 'ecdsa-384', challenge: 'http', dnsProvider: Object.keys(this.dnsProviders)[0] || 'cloudflare', dnsCredentials: '', staging: false };
       // Affichage façon NPM : chemin de destination recollé à l'hôte
@@ -1755,6 +1879,13 @@ window.rpmApp = () => ({
         const body = clone(m.data);
         delete body._newCert;
         delete body._errPreview;
+        if ('_disableAt' in body) {
+          body.disableAt = this.fromLocalInput(body._disableAt);
+          delete body._disableAt;
+        }
+        delete body.autoDisabledAt;
+        delete body.surgeLimitUntil;
+        if (m.kind === 'stream') body.sni = { enabled: body.sni.enabled, routes: body.sni.routes.map((r) => ({ domains: r.domainsText.split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean), forwardHost: r.forwardHost, forwardPort: r.forwardPort })) };
         if (m.kind === 'proxy') {
           body.tags = body.tagsText || '';
           delete body.tagsText;
@@ -2153,7 +2284,7 @@ window.rpmApp = () => ({
   isStandalone: () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true,
   // ---- Liens d'accès temporaires
   async openLinks(h) {
-    this.linksModal = { host: h, links: [], compatible: true, created: null, form: { label: '', hours: 24, maxUses: 1 } };
+    this.linksModal = { host: h, links: [], compatible: true, created: null, form: { label: '', hours: 24, maxUses: 1, until: '' } };
     await this.loadLinks();
   },
   async loadLinks() {
@@ -2169,7 +2300,11 @@ window.rpmApp = () => ({
     const m = this.linksModal;
     this.busy = true;
     try {
-      m.created = await this.api('POST', `/api/proxy-hosts/${m.host.id}/links`, m.form);
+      const f = m.form;
+      // Durée « date précise » : échéance choisie au calendrier
+      const body = f.hours === 0 ? { label: f.label, maxUses: f.maxUses, expiresAt: this.fromLocalInput(f.until) } : { label: f.label, maxUses: f.maxUses, hours: f.hours };
+      if (f.hours === 0 && !f.until) throw new Error("Choisissez la date et l'heure de fin du lien");
+      m.created = await this.api('POST', `/api/proxy-hosts/${m.host.id}/links`, body);
       m.form.label = '';
       await this.loadLinks();
     } catch (e) {
