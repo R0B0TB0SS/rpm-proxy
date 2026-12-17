@@ -1,5 +1,8 @@
 # Nouveautés de RPM
 
+## 0.7.14c
+- Commande `rpm-proxy` : elle est maintenant trouvée partout, y compris dans la console Proxmox ou après `pct enter`, où elle répondait « command not found ». L'installation et chaque mise à jour ajoutent un lien `/usr/bin/rpm-proxy`
+
 ## 0.7.14b
 - Panel en anglais : le message « Adresse invalide » (adresse refusée par la protection ajoutée en 0.7.13) est maintenant traduit
 

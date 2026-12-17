@@ -165,6 +165,10 @@ case "${1:-}" in
 esac
 EOF
 chmod 755 /usr/local/bin/rpm-proxy
+# Lien dans /usr/bin : la commande reste trouvée quand /usr/local/bin manque au PATH (console Proxmox,
+# « pct enter », cron…). Un fichier /usr/bin/rpm-proxy qui ne serait pas un lien n'est jamais remplacé.
+CLI_LINK=/usr/bin/rpm-proxy
+if [[ -L $CLI_LINK || ! -e $CLI_LINK ]]; then ln -sfn /usr/local/bin/rpm-proxy "$CLI_LINK"; else echo "   (!) $CLI_LINK existe déjà et n'est pas un lien : laissé tel quel"; fi
 
 echo "==> Assistant root (socket réservé au groupe rpm-proxy)"
 cat > /etc/systemd/system/rpm-proxy-helper.socket <<'EOF'
