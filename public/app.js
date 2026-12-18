@@ -1,5 +1,5 @@
 // Interface RPM — mise en page calquée sur Nginx Proxy Manager 2.17 (Tabler), pilotée par Alpine.js
-const VERSION = '0.7.15';
+const VERSION = '0.7.16';
 
 const blank = {
   proxy: () => ({ domains: [], forwardScheme: 'http', forwardHost: '', forwardPort: 80, certificateId: '', accessListId: '', sslForced: false, http2: false, hsts: false, hstsSubdomains: false, websockets: false, blockExploits: false, cachingEnabled: false, advancedConfig: '', locations: [], enabled: true, geo: { mode: 'off', countries: [] }, forwardAuth: { enabled: false, provider: 'authentik', url: '', excludePaths: [] } }),
@@ -823,6 +823,12 @@ window.rpmApp = () => ({
   },
   roleNames() {
     return this.auth.roles || { admin: 'Administrateur', manager: 'Gestionnaire', viewer: 'Lecture seule' };
+  },
+  // État de la vérification SSO d'un compte (Paramètres → SSO → vérifier les comptes)
+  ssoCheckLabel(c) {
+    if (!c.verified) return c.state === 'denied' ? 'SSO : refusé, reconnexion requise' : 'SSO : reconnexion requise';
+    if (c.error && c.state !== 'ok') return 'SSO : fournisseur injoignable';
+    return c.at ? `SSO vérifié ${this.fmtAgo(c.at)}` : 'SSO : pas encore vérifié';
   },
   roleLabel(r) {
     return this.roleNames()[r || 'admin'] || r;

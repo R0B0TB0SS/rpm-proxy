@@ -1,5 +1,11 @@
 # Nouveautés de RPM
 
+## 0.7.16
+- **Vérification des comptes SSO** (Paramètres → SSO, à activer) : RPM revérifie chaque compte SSO auprès du fournisseur avant toute modification et toutes les 15 minutes. Un compte qui n'a plus de groupe donnant accès à RPM est désactivé, sessions et jetons d'API compris, et réactivé à sa prochaine connexion SSO réussie. Si le fournisseur refuse le jeton (compte supprimé, jeton expiré), les sessions SSO sont coupées sans désactiver le compte. Si le fournisseur ne répond pas, les modifications des comptes SSO sont refusées. Nécessite la permission `offline_access` chez le fournisseur ; secours : `rpm-proxy sso-verify-off`
+- Le rôle d'un compte SSO suit aussi ses groupes entre deux connexions
+- Jetons d'API : la liste indique « Compte désactivé : jeton inactif » quand le compte du propriétaire est désactivé (à la main ou automatiquement) ; ces jetons sont refusés
+- Nouvelle notification « Compte désactivé ou session coupée par la vérification SSO »
+
 ## 0.7.15 — Routage SNI, expirations programmées, pics par hôte, ligne de commande, recherche rapide
 - **Routage SNI (streams TCP)** : un seul port pour plusieurs services qui gèrent eux-mêmes leur TLS. nginx lit le nom de domaine annoncé par le client (`ssl_preread`), sans déchiffrer, et transmet la connexion au service de la route (noms exacts ou jokers `*.exemple.fr`) ; les autres connexions vont à la destination par défaut. Fenêtre d'un stream → Détails → « Routage SNI »
 - **Expirations programmées** : désactivation automatique d'un hôte (proxy, redirection, 404) ou d'un stream à une date et une heure précises (événement, test, prestataire). Journal d'audit, notification « Hôte ou stream désactivé automatiquement », « Fin : … » puis « Expiré le … » dans les listes. Les liens d'accès temporaires acceptent aussi une date précise (« Date précise… », 90 jours au plus)

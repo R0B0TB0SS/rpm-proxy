@@ -230,6 +230,26 @@ Dans **Paramètres → Authentification SSO** :
 3. **Qui peut administrer** : indiquez des groupes et/ou des e-mails. Une entrée `@mondomaine.fr` accepte tout le domaine, à condition que l'e-mail soit vérifié.
 4. Connectez-vous une fois par SSO. Vous pourrez ensuite désactiver la connexion par mot de passe.
 
+### Vérifier les comptes auprès du fournisseur
+
+Sans cette option, RPM ne consulte le fournisseur qu'à la connexion : un compte supprimé ou retiré des groupes chez lui garde sa session et ses jetons d'API. Avec **Vérifier les comptes auprès du fournisseur** (même page), RPM revérifie chaque compte SSO avec le jeton de rafraîchissement reçu à la connexion (permission `offline_access`) :
+
+- **avant chaque modification** faite par un compte SSO (une vérification réussie reste valable 5 minutes). Si le fournisseur ne répond pas, la modification est refusée. La lecture n'est jamais bloquée ;
+- **toutes les 15 minutes** pour tous les comptes SSO actifs.
+
+Selon la réponse du fournisseur :
+
+| Réponse | Effet dans RPM |
+|---|---|
+| Compte valide | Rôle mis à jour d'après ses groupes |
+| Plus aucun groupe donnant accès à RPM | Compte **désactivé** : sessions coupées, jetons d'API refusés. Une reconnexion SSO réussie le réactive |
+| Jeton refusé (compte supprimé ou désactivé, jeton expiré) | Sessions SSO coupées, reconnexion SSO demandée. Le compte n'est **pas** désactivé |
+| Fournisseur injoignable | Modifications refusées, rien d'autre |
+
+Garde-fous : le dernier administrateur actif n'est jamais désactivé automatiquement (notification à la place), et un fournisseur qui ne transmet pas la liste des groupes ne désactive personne. Un compte désactivé à la main par un administrateur n'est jamais réactivé par le SSO. Chaque désactivation est inscrite au journal d'audit et envoyée par notification (« Compte désactivé ou session coupée par la vérification SSO »).
+
+Chez le fournisseur, autorisez `offline_access` pour le client RPM, puis reconnectez-vous avec le SSO (sinon vos modifications sont refusées) : *Authentik* : ajoutez le scope `offline_access` au fournisseur ; *Keycloak* : rôle `offline_access` (présent par défaut) ; *Authelia* : `offline_access` dans les `scopes` du client et `refresh_token` dans ses `grant_types`. En cas de blocage : `rpm-proxy sso-verify-off` dans le conteneur.
+
 > **Erreur « discovered metadata issuer does not match the expected issuer »** : l'URL saisie diffère de l'émetteur annoncé par le fournisseur. Depuis la version 0.2.4, une simple différence de « / » final (cas typique d'Authentik) est corrigée automatiquement. Pour toute autre différence, le bouton *Tester* indique l'URL exacte à saisir. Si c'est une adresse interne (`http://`, nom de conteneur…), corrigez l'URL publique dans la configuration de votre fournisseur.
 
 ### Exemples par fournisseur
@@ -280,6 +300,7 @@ rpm-proxy apply                      # régénère et recharge toute la configur
 rpm-proxy backup                     # copie la base dans /var/lib/rpm-proxy/backups
 rpm-proxy crowdsec-unban 1.2.3.4     # débloque une adresse sans passer par le panel (ou « all » pour toutes)
 rpm-proxy geo-off                    # désactive le blocage par pays global
+rpm-proxy sso-verify-off             # arrête la vérification des comptes auprès du fournisseur SSO
 
 # nginx et certificats
 nginx -t                             # vérifie la configuration
@@ -478,7 +499,7 @@ Protections intégrées :
 
 > ⚠️ Les deux suites créent des hôtes, des utilisateurs et des certificats de test. **Ne les lancez jamais sur votre instance de production** : utilisez un conteneur jetable (par ex. `pct clone 120 999` puis travaillez dans le 999).
 
-**Tests fonctionnels** (`tests/e2e.sh`, 348 vérifications regroupées par fonction ; `HELPER=1 bash tests/e2e.sh` rejoue tout comme en production — RPM sous l'utilisateur `rpm-proxy`, configuration et certbot passés par l'assistant root — et `tests/fake-certbot.mjs` simule certbot (mêmes arguments, fichiers et droits) pour tester tout le parcours Let's Encrypt : double authentification, limitation de débit, pare-feu applicatif, proxy, défi anti-robots, liens d'accès temporaires, cache par hôte, redirections avancées, rechargement nginx refusé, SSO du panel et SSO par hôte, émetteurs OIDC, rôles, jetons d'API, types de clé, proxy amont, listes d'accès, journaux, HTTPS, streams et SSL des streams, statistiques, filtres et navigateurs, visiteurs en direct, blocage par pays (par hôte et global), corrections et mise à jour de la base de pays, listes communautaires, CrowdSec, expirations programmées, routage SNI, ligne de commande, pics de trafic par hôte, persistance). Tests unitaires : `node tests/crowdsec-unit.mjs`, `node tests/useragent-unit.mjs`, `node tests/edge-unit.mjs` (défi et liens) `node tests/http3-unit.mjs` (génération HTTP/3), `node tests/lockdown-unit.mjs` (mode urgence automatique), `node tests/notify-unit.mjs` (notifications) `node tests/guard-unit.mjs` (vérificateur de configuration de l'assistant root, TOTP) `node tests/routeauth-unit.mjs` (contrôles d'accès de l'API, chemins encodés) `node tests/errorpages-unit.mjs` (pages d'erreur de nginx au thème de RPM) `node tests/install-unit.mjs` (script d'installation, lien de la commande `rpm-proxy`), `node tests/schedule-unit.mjs` (expirations programmées, routage SNI, ligne de commande) et `node tests/hostsurge-unit.mjs` (pics de trafic par hôte). `bash tests/update.sh` teste la mise à jour dans un bac à sable (signatures refusées ou acceptées, installation, retour arrière automatique et manuel, panel, releases GitHub simulées). `bash tests/privsep.sh` lance l'assistant root sur un socket de test et vérifie qu'il refuse les configurations dangereuses, les liens symboliques et les arguments certbot non autorisés. Une instance de test tourne dans `/tmp/gd2` sur le port 8081, avec un fournisseur OpenID simulé et un service amont.
+**Tests fonctionnels** (`tests/e2e.sh`, 348 vérifications regroupées par fonction ; `HELPER=1 bash tests/e2e.sh` rejoue tout comme en production — RPM sous l'utilisateur `rpm-proxy`, configuration et certbot passés par l'assistant root — et `tests/fake-certbot.mjs` simule certbot (mêmes arguments, fichiers et droits) pour tester tout le parcours Let's Encrypt : double authentification, limitation de débit, pare-feu applicatif, proxy, défi anti-robots, liens d'accès temporaires, cache par hôte, redirections avancées, rechargement nginx refusé, SSO du panel et SSO par hôte, émetteurs OIDC, rôles, jetons d'API, types de clé, proxy amont, listes d'accès, journaux, HTTPS, streams et SSL des streams, statistiques, filtres et navigateurs, visiteurs en direct, blocage par pays (par hôte et global), corrections et mise à jour de la base de pays, listes communautaires, CrowdSec, expirations programmées, routage SNI, ligne de commande, pics de trafic par hôte, persistance). Tests unitaires : `node tests/crowdsec-unit.mjs`, `node tests/useragent-unit.mjs`, `node tests/edge-unit.mjs` (défi et liens) `node tests/http3-unit.mjs` (génération HTTP/3), `node tests/lockdown-unit.mjs` (mode urgence automatique), `node tests/notify-unit.mjs` (notifications) `node tests/guard-unit.mjs` (vérificateur de configuration de l'assistant root, TOTP) `node tests/routeauth-unit.mjs` (contrôles d'accès de l'API, chemins encodés) `node tests/errorpages-unit.mjs` (pages d'erreur de nginx au thème de RPM) `node tests/install-unit.mjs` (script d'installation, lien de la commande `rpm-proxy`), `node tests/schedule-unit.mjs` (expirations programmées, routage SNI, ligne de commande) `node tests/hostsurge-unit.mjs` (pics de trafic par hôte) et `node tests/ssoverify-unit.mjs` (vérification des comptes SSO, avec un vrai échange OpenID contre le fournisseur simulé). `bash tests/update.sh` teste la mise à jour dans un bac à sable (signatures refusées ou acceptées, installation, retour arrière automatique et manuel, panel, releases GitHub simulées). `bash tests/privsep.sh` lance l'assistant root sur un socket de test et vérifie qu'il refuse les configurations dangereuses, les liens symboliques et les arguments certbot non autorisés. Une instance de test tourne dans `/tmp/gd2` sur le port 8081, avec un fournisseur OpenID simulé et un service amont.
 
 ```bash
 systemctl stop rpm-proxy

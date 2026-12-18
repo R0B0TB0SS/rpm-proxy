@@ -12,6 +12,7 @@ import * as v from './util.js';
 import { applyNginx, renderProxyHost, renderRedirectionHost, renderDeadHost, renderStream, nginxCaps, rateCfg, wafCfg, wafGlobal } from './nginx.js';
 import { DNS_PROVIDERS, KEY_TYPES, DEFAULT_KEY_TYPE, normalizeKeyType, publicCert, saveCustom, requestLetsEncrypt, revokeAndDelete, jobLog, refreshExpiry } from './certs.js';
 import { beginLogin, completeLogin, ssoRole, resetOidcClient, testDiscovery, allowedOrigins, callbackUrl, endSessionUrl } from './oidc.js';
+import * as ssoVerify from './ssoverify.js';
 import { page, btn } from './pages.js';
 import { listSources, readLog } from './logs.js';
 import { getStats } from './stats.js';
@@ -608,9 +609,9 @@ function tokenIps(value) {
 }
 // Rôle effectif : celui du compte, ou « lecture seule » pour un jeton restreint
 const effectiveRole = (u, t) => (t && t.readOnly ? 'viewer' : u.role || 'admin');
-const publicToken = (t) => ({ id: t.id, name: t.name, prefix: t.prefix, readOnly: !!t.readOnly, allowedIps: t.allowedIps || [], lastRefusedAt: t.lastRefusedAt || null, lastRefusedIp: t.lastRefusedIp || null, regeneratedAt: t.regeneratedAt || null, createdAt: t.createdAt, expiresAt: t.expiresAt, lastUsedAt: t.lastUsedAt || null, lastUsedIp: t.lastUsedIp || null, userId: t.userId, owner: store.data.users.find((u) => u.id === t.userId)?.email || '?' });
+const publicToken = (t) => ({ id: t.id, name: t.name, prefix: t.prefix, readOnly: !!t.readOnly, allowedIps: t.allowedIps || [], lastRefusedAt: t.lastRefusedAt || null, lastRefusedIp: t.lastRefusedIp || null, regeneratedAt: t.regeneratedAt || null, createdAt: t.createdAt, expiresAt: t.expiresAt, lastUsedAt: t.lastUsedAt || null, lastUsedIp: t.lastUsedIp || null, userId: t.userId, owner: store.data.users.find((u) => u.id === t.userId)?.email || '?', ownerDisabled: !!store.data.users.find((u) => u.id === t.userId)?.disabled });
 
-const publicUser = (u) => ({ id: u.id, role: u.role || 'admin', avatar: avatarHash(u.email), email: u.email, name: u.name, disabled: !!u.disabled, sso: !!u.oidcSub, hasPassword: !!u.passwordHash, mfa: !!u.totp?.enabled, mfaRequired: !!u.passwordHash && mfaRequiredFor(u), recoveryLeft: u.totp?.enabled ? (u.totp.recovery || []).length : null, createdAt: u.createdAt, lastLogin: u.lastLogin });
+const publicUser = (u) => ({ id: u.id, role: u.role || 'admin', avatar: avatarHash(u.email), email: u.email, name: u.name, disabled: !!u.disabled, sso: !!u.oidcSub, hasPassword: !!u.passwordHash, mfa: !!u.totp?.enabled, mfaRequired: !!u.passwordHash && mfaRequiredFor(u), recoveryLeft: u.totp?.enabled ? (u.totp.recovery || []).length : null, createdAt: u.createdAt, lastLogin: u.lastLogin, ssoCheck: ssoVerify.publicSsoState(u) });
 
 const failures = new Map();
 const DUMMY_HASH = await v.hashPassword(v.randomId());
@@ -754,6 +755,14 @@ export function buildAdmin() {
     }
     if (!allowed(req.role, req.method, pathname, !!req.token)) {
       throw httpError(403, req.token && SELF.some((r) => r.test(pathname)) ? 'Action impossible avec un jeton d\'API.' : `Action non autorisée pour le rôle « ${ROLES[req.role]} ».`);
+    }
+    // Compte SSO : vérifié auprès du fournisseur avant toute modification (Paramètres → SSO → vérification)
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+      const refused = await ssoVerify.gate(u);
+      if (refused) throw httpError(refused.status, refused.message);
+      // Le rôle a pu changer chez le fournisseur : nouvelle décision avec le rôle à jour
+      req.role = effectiveRole(u, req.token);
+      if (!allowed(req.role, req.method, pathname, !!req.token)) throw httpError(403, `Action non autorisée pour le rôle « ${ROLES[req.role]} » (rôle mis à jour par le SSO).`);
     }
   });
 
@@ -902,7 +911,8 @@ export function buildAdmin() {
       users.push(u);
       store.audit(u.email, 'compte créé via SSO', `${identity.name} — ${ROLES[role]}`);
     }
-    if (u.disabled) return deny('Ce compte est désactivé.');
+    // Compte désactivé par la vérification SSO (perte du groupe) : réactivé par cette connexion réussie
+    if (!ssoVerify.onSsoLogin(u, identity.refreshToken)) return deny('Ce compte est désactivé.');
     // Le rôle suit les groupes du fournisseur à chaque connexion SSO
     if (u.role !== role) {
       store.audit(u.email, 'rôle mis à jour via SSO', `${ROLES[u.role] || '?'} → ${ROLES[role]}`);
@@ -1884,6 +1894,9 @@ export function buildAdmin() {
       if (b.disabled !== undefined) {
         if (u.id === req.user.id && v.bool(b.disabled)) throw new v.ValidationError('Vous ne pouvez pas désactiver votre propre compte');
         u.disabled = v.bool(b.disabled);
+        // Décision d'un administrateur : plus de réactivation automatique par le SSO
+        delete u.disabledBy;
+        delete u.ssoDisabledAt;
         if (u.disabled) d.sessions = d.sessions.filter((s) => s.userId !== u.id);
       }
       if (passwordHash || v.bool(b.removePassword)) {
@@ -1891,7 +1904,11 @@ export function buildAdmin() {
         d.sessions = d.sessions.filter((s) => s.userId !== u.id);
         removeInitialPasswordFile();
       }
-      if (v.bool(b.unlinkSso)) u.oidcSub = null;
+      if (v.bool(b.unlinkSso)) {
+        u.oidcSub = null;
+        delete u.ssoRefresh;
+        delete u.ssoCheck;
+      }
       audit(req, 'utilisateur modifié', u.email);
       return publicUser(u);
     }, { nginx: false });
@@ -2018,6 +2035,7 @@ export function buildAdmin() {
       if (bo.viewerGroups !== undefined) o.viewerGroups = v.stringList(bo.viewerGroups);
       if (bo.autoCreateAdmins !== undefined) o.autoCreateAdmins = v.bool(bo.autoCreateAdmins);
       if (bo.trustUnverifiedEmail !== undefined) o.trustUnverifiedEmail = v.bool(bo.trustUnverifiedEmail);
+      if (bo.verifyAccounts !== undefined) o.verifyAccounts = v.bool(bo.verifyAccounts);
       if (bo.adminOrigins !== undefined) {
         o.adminOrigins = v.stringList(bo.adminOrigins).map((x) => x.replace(/\/$/, '').toLowerCase());
         for (const x of o.adminOrigins) if (!/^https?:\/\/[a-z0-9.\-\[\]:]+$/.test(x)) throw new v.ValidationError(`Adresse d'administration invalide : ${x} (ex. http://192.168.1.10:81)`);

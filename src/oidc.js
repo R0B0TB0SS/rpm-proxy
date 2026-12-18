@@ -110,13 +110,22 @@ export async function beginLogin(origin) {
   states.set(state, { origin, nonce, verifier, exp: Date.now() + 10 * 60 * 1000 });
   const url = client.buildAuthorizationUrl(cfg, {
     redirect_uri: callbackUrl(origin),
-    scope: store.settings.oidc.scopes || 'openid profile email',
+    scope: loginScopes(),
     state,
     nonce,
     code_challenge: challenge,
     code_challenge_method: 'S256',
   });
   return { url: url.href, state };
+}
+
+// Vérification des comptes auprès du fournisseur : « offline_access » donne un jeton de rafraîchissement,
+// présenté plus tard sans l'utilisateur pour savoir si son compte existe encore et quels groupes il a
+export const verifyEnabled = () => !!(store.settings.oidc.enabled && store.settings.oidc.verifyAccounts);
+export function loginScopes() {
+  const scopes = (store.settings.oidc.scopes || 'openid profile email').split(/\s+/).filter(Boolean);
+  if (verifyEnabled() && !scopes.includes('offline_access')) scopes.push('offline_access');
+  return scopes.join(' ');
 }
 
 function getPath(obj, p) {
@@ -138,15 +147,23 @@ export async function completeLogin(currentUrl, origin, browserState) {
     expectedState: state,
     expectedNonce: meta.nonce,
   });
-  let claims = { ...tokens.claims() };
-  if (cfg.serverMetadata().userinfo_endpoint) {
-    try {
-      claims = { ...claims, ...(await client.fetchUserInfo(cfg, tokens.access_token, claims.sub)) };
-    } catch {
-      /* userinfo facultatif */
-    }
+  const claims = await withUserInfo(cfg, { ...tokens.claims() }, tokens.access_token);
+  return { ...identityOf(claims), refreshToken: tokens.refresh_token || null };
+}
+
+async function withUserInfo(cfg, claims, accessToken, sub = claims.sub) {
+  if (!cfg.serverMetadata().userinfo_endpoint || !accessToken) return claims;
+  try {
+    return { ...claims, ...(await client.fetchUserInfo(cfg, accessToken, sub)) };
+  } catch {
+    return claims; /* userinfo facultatif */
   }
+}
+
+function identityOf(claims) {
   let groups = getPath(claims, store.settings.oidc.groupsClaim || 'groups');
+  // groupsKnown : le fournisseur a bien transmis la liste des groupes (vide ou non)
+  const groupsKnown = groups !== undefined && groups !== null;
   if (typeof groups === 'string') groups = groups.split(/[,\s]+/);
   if (!Array.isArray(groups)) groups = [];
   groups = groups.map(String).filter(Boolean).map((g) => g.replace(/^\//, ''));
@@ -157,7 +174,33 @@ export async function completeLogin(currentUrl, origin, browserState) {
     emailVerified: claims.email_verified === true || claims.email_verified === 'true' || !!store.settings.oidc.trustUnverifiedEmail,
     name: String(claims.name || claims.preferred_username || claims.email || claims.sub),
     groups,
+    groupsKnown,
   };
+}
+
+// Revérifie un compte avec son jeton de rafraîchissement, sans l'utilisateur.
+//  { status: 'ok', identity, refreshToken }   compte valide ; identité et groupes à jour
+//  { status: 'denied', detail }               jeton refusé (invalid_grant) : compte supprimé ou désactivé, ou jeton expiré
+//  { status: 'unreachable', detail }          fournisseur injoignable ou mal configuré : rien n'est conclu
+export async function refreshIdentity(refreshToken, sub) {
+  let cfg;
+  let tokens;
+  try {
+    cfg = await getOidcClient();
+    tokens = await client.refreshTokenGrant(cfg, refreshToken, undefined, { signal: AbortSignal.timeout(10000) });
+  } catch (e) {
+    if (e?.error === 'invalid_grant') return { status: 'denied', detail: e.error_description || e.error };
+    return { status: 'unreachable', detail: e?.error || e?.cause?.message || e?.message || 'erreur inconnue' };
+  }
+  let claims = { sub };
+  try {
+    claims = { ...claims, ...(tokens.claims() || {}) };
+  } catch {
+    /* pas de jeton d'identité dans la réponse */
+  }
+  if (String(claims.sub) !== String(sub)) return { status: 'unreachable', detail: 'identité différente renvoyée par le fournisseur' };
+  claims = await withUserInfo(cfg, claims, tokens.access_token, sub);
+  return { status: 'ok', identity: identityOf(claims), refreshToken: tokens.refresh_token || refreshToken };
 }
 
 export async function endSessionUrl() {

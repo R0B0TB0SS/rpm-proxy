@@ -60,6 +60,9 @@ export const defaultSettings = () => ({
     viewerGroups: [], // groupes SSO → rôle « Lecture seule »
     autoCreateAdmins: true,
     trustUnverifiedEmail: false,
+    // Vérification des comptes auprès du fournisseur (offline_access requis chez lui) : avant chaque modification
+    // et toutes les 15 minutes ; un compte sans groupe d'accès est désactivé (src/ssoverify.js)
+    verifyAccounts: false,
     adminOrigins: [],
   },
 });

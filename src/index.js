@@ -107,6 +107,11 @@ async function serve() {
 
   // Rafraîchit les dates d'expiration (certbot.timer gère le renouvellement)
   setInterval(() => refreshExpiry(), 6 * 3600e3).unref();
+  // Vérification périodique des comptes SSO auprès du fournisseur (si activée dans Paramètres → SSO)
+  const { sweep: ssoSweep, SWEEP_MS } = await import('./ssoverify.js');
+  const ssoTick = () => ssoSweep().catch((e) => console.error('[rpm-proxy] vérification SSO :', e.message));
+  setTimeout(ssoTick, 60e3).unref();
+  setInterval(ssoTick, SWEEP_MS).unref();
   // Purge des sessions d'administration expirées
   setInterval(() => {
     const n = store.data.sessions.length;
@@ -163,6 +168,19 @@ switch (cmd) {
     console.log('Mode urgence désactivé.');
     break;
   }
+  case 'sso-verify-off': {
+    // Secours : arrêter la vérification des comptes SSO (fournisseur sans offline_access, panne prolongée…)
+    const { spawnSync } = await import('node:child_process');
+    const active = process.getuid?.() === 0 && spawnSync('systemctl', ['is-active', '--quiet', 'rpm-proxy']).status === 0;
+    if (active) spawnSync('systemctl', ['stop', 'rpm-proxy'], { stdio: 'inherit' });
+    store.load();
+    store.settings.oidc.verifyAccounts = false;
+    store.audit('ligne de commande', 'vérification des comptes SSO désactivée', 'rpm-proxy sso-verify-off');
+    store.save();
+    if (active) spawnSync('systemctl', ['start', 'rpm-proxy'], { stdio: 'inherit' });
+    console.log(`Vérification des comptes SSO désactivée.${active ? ' Service redémarré.' : ''}`);
+    break;
+  }
   case 'geo-off': {
     // Secours : désactiver le blocage par pays global (si l'on s'est fermé la porte du panel)
     const { spawnSync } = await import('node:child_process');
@@ -214,6 +232,6 @@ switch (cmd) {
     console.log('Sauvegarde créée dans', path.join(config.dataDir, 'backups'));
     break;
   default:
-    console.log('Usage : rpm-proxy [serve|reset-admin [email]|apply|backup|crowdsec-unban <ip|all>|geo-off|lockdown-off|reset-2fa <e-mail>]\n       rpm-proxy host|stream|cert|link|export … (rpm-proxy host --help)');
+    console.log('Usage : rpm-proxy [serve|reset-admin [email]|apply|backup|crowdsec-unban <ip|all>|geo-off|lockdown-off|sso-verify-off|reset-2fa <e-mail>]\n       rpm-proxy host|stream|cert|link|export … (rpm-proxy host --help)');
     process.exit(1);
 }

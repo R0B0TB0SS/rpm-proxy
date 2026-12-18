@@ -13,6 +13,7 @@ export const EVENTS = [
   { key: 'ct.alert', group: 'security', label: 'Certificat inconnu émis pour vos domaines (Certificate Transparency)', severity: 'critical', def: true },
   { key: 'token.refused', group: 'security', label: 'Jeton d\'API utilisé depuis une adresse non autorisée', severity: 'warning', def: true },
   { key: 'login.failed', group: 'security', label: 'Échecs de connexion au panel (regroupés par minute)', severity: 'warning', def: false },
+  { key: 'account.sso', group: 'security', label: 'Compte désactivé ou session coupée par la vérification SSO', severity: 'warning', def: true },
   { key: 'login.admin', group: 'security', label: 'Connexion d\'un administrateur', severity: 'info', def: false },
   { key: 'crowdsec.ban', group: 'security', label: 'Clients bloqués par CrowdSec (regroupés par minute)', severity: 'info', def: false },
   { key: 'cert.failed', group: 'certs', label: 'Échec d\'obtention ou de renouvellement d\'un certificat', severity: 'critical', def: true },
