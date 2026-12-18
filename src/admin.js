@@ -527,7 +527,7 @@ function currentUser(req) {
   const s = store.data.sessions.find((x) => x.id === sha(raw));
   if (!s || s.expiresAt < Date.now()) return null;
   const u = store.data.users.find((x) => x.id === s.userId);
-  if (!u || u.disabled) return null;
+  if (!u || u.disabled || expiry.accountExpired(u)) return null;
   return u;
 }
 
@@ -569,7 +569,7 @@ function userFromToken(req) {
   const t = store.data.apiTokens.find((x) => x.hash === sha(raw));
   if (!t || (t.expiresAt && Date.parse(t.expiresAt) < Date.now())) return null;
   const u = store.data.users.find((x) => x.id === t.userId);
-  if (!u || u.disabled) return null;
+  if (!u || u.disabled || expiry.accountExpired(u)) return null;
   // Adresses autorisées : un jeton restreint n'est accepté que depuis ces IP ou plages
   const ip = normIp(req.ip);
   if (!tokenIpAllowed(t, ip)) {
@@ -611,7 +611,9 @@ function tokenIps(value) {
 const effectiveRole = (u, t) => (t && t.readOnly ? 'viewer' : u.role || 'admin');
 const publicToken = (t) => ({ id: t.id, name: t.name, prefix: t.prefix, readOnly: !!t.readOnly, allowedIps: t.allowedIps || [], lastRefusedAt: t.lastRefusedAt || null, lastRefusedIp: t.lastRefusedIp || null, regeneratedAt: t.regeneratedAt || null, createdAt: t.createdAt, expiresAt: t.expiresAt, lastUsedAt: t.lastUsedAt || null, lastUsedIp: t.lastUsedIp || null, userId: t.userId, owner: store.data.users.find((u) => u.id === t.userId)?.email || '?', ownerDisabled: !!store.data.users.find((u) => u.id === t.userId)?.disabled });
 
-const publicUser = (u) => ({ id: u.id, role: u.role || 'admin', avatar: avatarHash(u.email), email: u.email, name: u.name, disabled: !!u.disabled, sso: !!u.oidcSub, hasPassword: !!u.passwordHash, mfa: !!u.totp?.enabled, mfaRequired: !!u.passwordHash && mfaRequiredFor(u), recoveryLeft: u.totp?.enabled ? (u.totp.recovery || []).length : null, createdAt: u.createdAt, lastLogin: u.lastLogin, ssoCheck: ssoVerify.publicSsoState(u) });
+// Date et heure lisibles pour le journal d'audit
+const fmtWhen = (iso) => new Date(iso).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+const publicUser = (u) => ({ id: u.id, role: u.role || 'admin', avatar: avatarHash(u.email), email: u.email, name: u.name, disabled: !!u.disabled, sso: !!u.oidcSub, hasPassword: !!u.passwordHash, mfa: !!u.totp?.enabled, mfaRequired: !!u.passwordHash && mfaRequiredFor(u), recoveryLeft: u.totp?.enabled ? (u.totp.recovery || []).length : null, createdAt: u.createdAt, lastLogin: u.lastLogin, ssoCheck: ssoVerify.publicSsoState(u), disableAt: u.disableAt || null, expiredAt: u.disabledBy === 'expiry' ? u.autoDisabledAt || null : null });
 
 const failures = new Map();
 const DUMMY_HASH = await v.hashPassword(v.randomId());
@@ -793,7 +795,7 @@ export function buildAdmin() {
     if (!store.settings.localLoginEnabled) throw httpError(403, 'La connexion par mot de passe est désactivée. Utilisez le SSO.');
     rateLimit(req.ip);
     const email = String(req.body?.email || '').trim().toLowerCase();
-    const u = store.data.users.find((x) => x.email === email && !x.disabled);
+    const u = store.data.users.find((x) => x.email === email && !x.disabled && !expiry.accountExpired(x));
     // Même coût de calcul que le compte existe ou non (pas d'énumération par le temps de réponse)
     const ok = await v.verifyPassword(String(req.body?.password || ''), u?.passwordHash || DUMMY_HASH) && !!u?.passwordHash;
     if (!ok) {
@@ -822,7 +824,7 @@ export function buildAdmin() {
       mfaTickets.delete(key);
       throw httpError(401, 'Étape expirée : reconnectez-vous avec votre mot de passe.');
     }
-    const u = store.data.users.find((x) => x.id === t.userId && !x.disabled);
+    const u = store.data.users.find((x) => x.id === t.userId && !x.disabled && !expiry.accountExpired(x));
     if (!u?.totp?.enabled) throw httpError(401, 'Étape expirée : reconnectez-vous avec votre mot de passe.');
     const code = String(req.body?.code || '').trim();
     let how = null;
@@ -911,6 +913,8 @@ export function buildAdmin() {
       users.push(u);
       store.audit(u.email, 'compte créé via SSO', `${identity.name} — ${ROLES[role]}`);
     }
+    // Date de désactivation atteinte : refusé (un administrateur doit réactiver le compte)
+    if (expiry.accountExpired(u)) return deny('Ce compte a atteint sa date de désactivation.');
     // Compte désactivé par la vérification SSO (perte du groupe) : réactivé par cette connexion réussie
     if (!ssoVerify.onSsoLogin(u, identity.refreshToken, identity.sub)) return deny('Ce compte est désactivé.');
     // Le rôle suit les groupes du fournisseur à chaque connexion SSO
@@ -1257,6 +1261,23 @@ export function buildAdmin() {
   // Expirations programmées : contrôle toutes les 15 secondes (et peu après le démarrage, pour les échéances
   // passées pendant un arrêt du service). Une seule application de nginx pour toutes les échéances atteintes.
   const runExpiry = async () => {
+    if (store.data.users.some((u) => expiry.accountExpired(u))) {
+      try {
+        const { disabled, kept } = await mutate((d) => expiry.applyDueUsers(d), { nginx: false });
+        for (const u of disabled) {
+          const tokens = store.data.apiTokens.filter((t) => t.userId === u.id).length;
+          store.audit('planification', 'compte désactivé (date de désactivation atteinte)', `${u.email}${tokens ? ` ; ${tokens} jeton(s) d'API inutilisable(s)` : ''}`);
+          notify.emit('account.expired', { title: `Compte désactivé : ${u.email}`, message: `${u.email} a atteint sa date de désactivation. Compte désactivé, sessions coupées${tokens ? `, ${tokens} jeton(s) d'API inutilisable(s)` : ''}. Un administrateur peut le réactiver dans Utilisateurs.` });
+        }
+        for (const u of kept) {
+          store.audit('planification', 'désactivation programmée non appliquée', `${u.email} — dernier administrateur actif`);
+          notify.emit('account.expired', { title: `Compte conservé : ${u.email}`, message: `${u.email} a atteint sa date de désactivation, mais c'est le dernier administrateur actif : le compte reste actif et la date a été retirée.` });
+        }
+        if (disabled.length || kept.length) store.save();
+      } catch (e) {
+        console.warn(`[rpm-proxy] désactivation programmée des comptes : ${e.message}`);
+      }
+    }
     if (!expiry.due(store.data).length) return;
     try {
       const done = await mutate((d) => expiry.applyDue(d).map(({ kind, item }) => [kind.label, expiry.itemName(item)]));
@@ -1864,9 +1885,10 @@ export function buildAdmin() {
     const passwordHash = pw ? await v.hashPassword(pw) : null;
     return mutate((d) => {
       const role = ROLES[b.role] ? b.role : 'admin';
-      const u = { id: store.nextId(), email, name: String(b.name || email).trim(), role, passwordHash, disabled: false, createdAt: new Date().toISOString() };
+      const disableAt = expiry.disableAtInput(b.disableAt);
+      const u = { id: store.nextId(), email, name: String(b.name || email).trim(), role, passwordHash, disabled: false, createdAt: new Date().toISOString(), ...(disableAt ? { disableAt } : {}) };
       d.users.push(u);
-      audit(req, 'utilisateur créé', `${email} — ${ROLES[role]}`);
+      audit(req, 'utilisateur créé', `${email} — ${ROLES[role]}${disableAt ? ` ; désactivation programmée le ${fmtWhen(disableAt)}` : ''}`);
       return publicUser(u);
     }, { nginx: false });
   });
@@ -1898,6 +1920,15 @@ export function buildAdmin() {
         delete u.disabledBy;
         delete u.ssoDisabledAt;
         if (u.disabled) d.sessions = d.sessions.filter((s) => s.userId !== u.id);
+        else delete u.autoDisabledAt;
+      }
+      // Désactivation programmée : { disableAt: date ISO | null }
+      if (b.disableAt !== undefined) {
+        const next = expiry.disableAtInput(b.disableAt, u.disableAt);
+        if (next && u.id === req.user.id) throw new v.ValidationError('Vous ne pouvez pas programmer la désactivation de votre propre compte');
+        if ((next || null) !== (u.disableAt || null)) audit(req, next ? 'désactivation du compte programmée' : 'désactivation du compte annulée', `${u.email}${next ? ` le ${fmtWhen(next)}` : ''}`);
+        if (next) u.disableAt = next;
+        else delete u.disableAt;
       }
       if (passwordHash || v.bool(b.removePassword)) {
         u.passwordHash = v.bool(b.removePassword) ? null : passwordHash;

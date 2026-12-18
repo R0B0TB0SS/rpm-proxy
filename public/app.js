@@ -1,5 +1,5 @@
 // Interface RPM — mise en page calquée sur Nginx Proxy Manager 2.17 (Tabler), pilotée par Alpine.js
-const VERSION = '0.7.16b';
+const VERSION = '0.7.16c';
 
 const blank = {
   proxy: () => ({ domains: [], forwardScheme: 'http', forwardHost: '', forwardPort: 80, certificateId: '', accessListId: '', sslForced: false, http2: false, hsts: false, hstsSubdomains: false, websockets: false, blockExploits: false, cachingEnabled: false, advancedConfig: '', locations: [], enabled: true, geo: { mode: 'off', countries: [] }, forwardAuth: { enabled: false, provider: 'authentik', url: '', excludePaths: [] } }),
@@ -1789,7 +1789,7 @@ window.rpmApp = () => ({
     } else if (kind === 'cert') {
       data = { provider: opts.provider || 'letsencrypt', dnsChallenge: !!opts.dns, domains: [], dnsProvider: 'cloudflare', dnsCredentials: '', propagationSeconds: '', staging: false, keyType: 'ecdsa-384', niceName: '', certificate: '', certificateKey: '', intermediate: '' };
     } else if (kind === 'user') {
-      data = item ? { ...item, password: '' } : { email: '', name: '', password: '', role: 'manager' };
+      data = item ? { ...item, password: '', _disableAt: this.toLocalInput(item.disableAt) } : { email: '', name: '', password: '', role: 'manager', _disableAt: '' };
     } else if (kind === 'password') {
       data = { userId: item?.id ?? null, self: !item, currentPassword: '', newPassword: '', confirm: '' };
     } else if (kind === 'profile') {
@@ -1931,7 +1931,8 @@ window.rpmApp = () => ({
         this.toast(m.data.provider === 'custom' ? 'Certificat importé' : "Demande envoyée à Let's Encrypt…");
         await this.load('certificates');
       } else if (m.kind === 'user') {
-        await this.api(m.id ? 'PUT' : 'POST', `/api/users${m.id ? '/' + m.id : ''}`, { email: m.data.email, name: m.data.name, role: m.data.role, password: m.data.password || undefined });
+        const disableAt = m.id === this.auth.user.id ? undefined : this.fromLocalInput(m.data._disableAt);
+        await this.api(m.id ? 'PUT' : 'POST', `/api/users${m.id ? '/' + m.id : ''}`, { email: m.data.email, name: m.data.name, role: m.data.role, password: m.data.password || undefined, disableAt });
         this.toast('Utilisateur enregistré');
         await this.load('users');
       } else if (m.kind === 'password') {
