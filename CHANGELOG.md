@@ -1,5 +1,12 @@
 # Nouveautés de RPM
 
+## 0.7.16c
+
+- **Date de désactivation des comptes** (Utilisateurs → modifier un compte, ou à la création) : à cette date et cette heure, le compte est désactivé, ses sessions sont coupées et ses jetons d'API refusés. Pratique pour un prestataire, un stagiaire ou un accès temporaire.
+- Le refus est immédiat à l'heure dite, sans attendre le contrôle périodique. Une connexion SSO ne réactive pas le compte : seul un administrateur le peut. Le dernier administrateur actif n'est jamais désactivé ; la date est alors retirée et une notification l'indique.
+- La liste des utilisateurs affiche la date prévue, ou « Date de désactivation atteinte » pour un compte désactivé ainsi. Impossible de programmer la désactivation de son propre compte.
+- Nouvelle notification : « Compte désactivé à sa date de désactivation ».
+
 ## 0.7.16b
 
 - **Nouveau sélecteur de date et d'heure** aux couleurs de RPM, à la place du calendrier du navigateur : désactivation programmée des hôtes et fin des liens d'accès. Mois en toutes lettres, jour et heure choisis en un clic (heures et minutes par pas de 5), bouton « Dans 1 heure », dates passées grisées. Sur téléphone, le calendrier occupe la largeur de l'écran et les heures défilent dessous.

@@ -54,6 +54,38 @@ export function applyDue(data, now = Date.now()) {
   return disabled;
 }
 
+// ---------------------------------------------------------------------------
+// Comptes utilisateurs : même champ « disableAt ». À l'échéance, le compte est désactivé (disabledBy = 'expiry'),
+// ses sessions sont coupées et ses jetons d'API refusés. Une connexion SSO ne le réactive pas : seul un
+// administrateur le peut. Le dernier administrateur actif n'est jamais désactivé automatiquement.
+// ---------------------------------------------------------------------------
+
+// Échéance atteinte (contrôlée aussi à chaque requête, sans attendre le passage périodique)
+export const accountExpired = (u, now = Date.now()) => !!(u?.disableAt && Date.parse(u.disableAt) <= now);
+
+// Applique les échéances des comptes. Renvoie { disabled: [comptes désactivés], kept: [derniers administrateurs conservés] }
+export function applyDueUsers(data, now = Date.now()) {
+  const disabled = [];
+  const kept = [];
+  for (const u of data.users || []) {
+    if (!accountExpired(u, now)) continue;
+    u.disableAt = null;
+    if (u.disabled) continue; // déjà désactivé à la main : la date tombe, rien d'autre
+    const otherAdmins = data.users.some((x) => x !== u && (x.role || 'admin') === 'admin' && !x.disabled && !accountExpired(x, now));
+    if ((u.role || 'admin') === 'admin' && !otherAdmins) {
+      kept.push(u);
+      continue;
+    }
+    u.disabled = true;
+    u.disabledBy = 'expiry';
+    u.autoDisabledAt = new Date(now).toISOString();
+    delete u.ssoDisabledAt;
+    data.sessions = (data.sessions || []).filter((s) => s.userId !== u.id);
+    disabled.push(u);
+  }
+  return { disabled, kept };
+}
+
 // Prochaine échéance (ms) ou null
 export function nextDue(data) {
   let next = null;

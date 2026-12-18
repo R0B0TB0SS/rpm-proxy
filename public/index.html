@@ -1074,7 +1074,7 @@
                       <td x-text="u.email"></td>
                       <td><span class="badge" :class="{ admin: 'bg-orange-lt', manager: 'bg-azure-lt', viewer: 'bg-secondary-lt' }[u.role]" x-text="roleLabel(u.role)"></span></td>
                       <td><template x-if="u.sso"><span class="badge bg-azure-lt me-1">SSO</span></template><template x-if="u.hasPassword"><span class="badge">Mot de passe</span></template><template x-if="u.mfa"><span class="badge bg-green-lt ms-1" title="Double authentification activée"><i class="ti ti-shield-lock me-1"></i>2FA</span></template><template x-if="u.hasPassword &amp;&amp; !u.mfa &amp;&amp; u.mfaRequired"><span class="badge bg-yellow-lt ms-1" title="Double authentification obligatoire, pas encore configurée">2FA à configurer</span></template></td>
-                      <td><span class="status" :class="!u.disabled ? 'status-lime' : 'status-red'"><span class="status-dot"></span><span x-text="u.disabled ? 'Désactivé' : 'Actif'"></span></span><template x-if="u.ssoCheck?.disabledBySso"><div class="small text-secondary mt-1" :title="'Réactivé à sa prochaine connexion SSO réussie'" x-text="'Plus d\'accès SSO · ' + fmtAgo(u.ssoCheck.disabledAt)"></div></template><template x-if="!u.disabled &amp;&amp; u.ssoCheck?.checking"><div class="small mt-1" :class="u.ssoCheck.state === 'ok' &amp;&amp; u.ssoCheck.verified ? 'text-secondary' : 'text-warning'" :title="u.ssoCheck.error ? 'Fournisseur injoignable : ' + u.ssoCheck.error : ''" x-text="ssoCheckLabel(u.ssoCheck)"></div></template></td>
+                      <td><span class="status" :class="!u.disabled ? 'status-lime' : 'status-red'"><span class="status-dot"></span><span x-text="u.disabled ? 'Désactivé' : 'Actif'"></span></span><template x-if="u.disabled &amp;&amp; u.expiredAt"><div class="small text-secondary mt-1" x-text="'Date de désactivation atteinte · ' + fmtAgo(u.expiredAt)"></div></template><template x-if="!u.disabled &amp;&amp; u.disableAt"><div class="small text-warning mt-1" :title="fmtDate(u.disableAt)" x-text="'Désactivation le ' + fmtDate(u.disableAt)"></div></template><template x-if="u.ssoCheck?.disabledBySso"><div class="small text-secondary mt-1" :title="'Réactivé à sa prochaine connexion SSO réussie'" x-text="'Plus d\'accès SSO · ' + fmtAgo(u.ssoCheck.disabledAt)"></div></template><template x-if="!u.disabled &amp;&amp; u.ssoCheck?.checking"><div class="small mt-1" :class="u.ssoCheck.state === 'ok' &amp;&amp; u.ssoCheck.verified ? 'text-secondary' : 'text-warning'" :title="u.ssoCheck.error ? 'Fournisseur injoignable : ' + u.ssoCheck.error : ''" x-text="ssoCheckLabel(u.ssoCheck)"></div></template></td>
                       <td class="text-end"><span class="dropdown">
                         <button type="button" class="btn dropdown-toggle btn-action btn-sm px-1" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}'><i class="ti ti-dots-vertical fs-2"></i></button>
                         <div class="dropdown-menu dropdown-menu-end">
@@ -2589,6 +2589,17 @@
                 <select class="form-select" x-model="modal.data.role" :disabled="modal.id === auth.user.id"><template x-for="(label, k) in roleNames()" :key="k"><option :value="k" :selected="k === modal.data.role" x-text="label"></option></template></select>
                 <small class="form-hint" x-text="roleHelp(modal.data.role)"></small>
               </div>
+              <template x-if="modal.id !== auth.user.id">
+                <div class="mb-3">
+                  <label class="form-label">Désactivation programmée</label>
+                  <div class="input-group">
+                    <span class="input-group-text"><i class="ti ti-clock-off"></i></span>
+                    <input type="datetime-local" class="form-control" x-model="modal.data._disableAt" :min="nowLocalInput()" aria-label="Date et heure de désactivation du compte">
+                    <button type="button" class="btn" x-show="modal.data._disableAt" @click="modal.data._disableAt = ''">Retirer</button>
+                  </div>
+                  <small class="form-hint">Facultatif. À cette date et cette heure, le compte est désactivé : sessions coupées et jetons d'API refusés (prestataire, stagiaire, accès temporaire). Seul un administrateur peut le réactiver.</small>
+                </div>
+              </template>
               <template x-if="!modal.id"><div class="mb-3"><label class="form-label">Mot de passe (facultatif si SSO)</label><input type="password" class="form-control" x-model="modal.data.password" autocomplete="new-password"><small class="form-hint">10 caractères min. Vide : connexion par SSO seulement.</small></div></template>
             </div>
           </template>
