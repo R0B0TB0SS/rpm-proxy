@@ -1,5 +1,10 @@
 # Nouveautés de RPM
 
+## 0.7.16a
+
+- **Vérification des comptes SSO, renforcée** : un compte désactivé par la vérification SSO n'est réactivé que par une reconnexion du même compte chez le fournisseur. Un autre compte du fournisseur qui aurait le même e-mail ne peut plus le réactiver, ni rendre ses jetons d'API de nouveau utilisables.
+- **Jetons d'API sur téléphone** : le libellé « Dernière utilisation » ne chevauche plus sa valeur, et le nom d'un jeton ne passe plus sous les boutons Modifier, Régénérer et Révoquer.
+
 ## 0.7.16
 - **Vérification des comptes SSO** (Paramètres → SSO, à activer) : RPM revérifie chaque compte SSO auprès du fournisseur avant toute modification et toutes les 15 minutes. Un compte qui n'a plus de groupe donnant accès à RPM est désactivé, sessions et jetons d'API compris, et réactivé à sa prochaine connexion SSO réussie. Si le fournisseur refuse le jeton (compte supprimé, jeton expiré), les sessions SSO sont coupées sans désactiver le compte. Si le fournisseur ne répond pas, les modifications des comptes SSO sont refusées. Nécessite la permission `offline_access` chez le fournisseur ; secours : `rpm-proxy sso-verify-off`
 - Le rôle d'un compte SSO suit aussi ses groupes entre deux connexions

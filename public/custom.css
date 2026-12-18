@@ -728,6 +728,12 @@ tr.row-selected > td { background: color-mix(in srgb, var(--rpm-accent) 6%, tran
   .card-header .btn-list:has(select[title="Filtrer par tag"]) > .input-group { flex: 1 1 6rem !important; min-width: 0; }
   .card-table .table tbody td .badge { justify-self: start; max-width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere; }
   .card-table .table tbody td.text-truncate { white-space: normal; overflow: visible; }
+  /* Cellules « text-nowrap » (dates, dernière utilisation…) : sur mobile, libellé et valeur reviennent à la ligne
+     au lieu de se chevaucher (le libellé héritait de nowrap et débordait sur la valeur) */
+  .card-table .table tbody td.text-nowrap, .card-table .table tbody td::before { white-space: normal; }
+  .card-table .table tbody td[data-label]::before { overflow-wrap: break-word; hyphens: auto; }
+  /* Plusieurs boutons d'action (jetons d'API) : le nom ne passe pas sous les boutons */
+  .card-table .table tbody tr:has(> td.td-actions .btn-list) > td.td-primary { padding-right: 4.6rem !important; }
   /* Rubriques des Paramètres : pas de marge négative héritée de Tabler, la 1re pastille n'est plus rognée */
   .card .col-md-3 .list-group.list-group-transparent { margin: 0; padding: .1rem .1rem; scroll-padding-inline: .5rem; }
 }

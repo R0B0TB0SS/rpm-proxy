@@ -912,7 +912,7 @@ export function buildAdmin() {
       store.audit(u.email, 'compte créé via SSO', `${identity.name} — ${ROLES[role]}`);
     }
     // Compte désactivé par la vérification SSO (perte du groupe) : réactivé par cette connexion réussie
-    if (!ssoVerify.onSsoLogin(u, identity.refreshToken)) return deny('Ce compte est désactivé.');
+    if (!ssoVerify.onSsoLogin(u, identity.refreshToken, identity.sub)) return deny('Ce compte est désactivé.');
     // Le rôle suit les groupes du fournisseur à chaque connexion SSO
     if (u.role !== role) {
       store.audit(u.email, 'rôle mis à jour via SSO', `${ROLES[u.role] || '?'} → ${ROLES[role]}`);

@@ -129,10 +129,11 @@ export async function gate(u) {
 }
 
 // Connexion SSO réussie (rôle valide) : nouveau jeton, et réactivation d'un compte désactivé par la vérification SSO.
-// Renvoie false si le compte reste désactivé (désactivé à la main par un administrateur).
-export function onSsoLogin(u, refreshToken) {
+// Renvoie false si le compte reste désactivé : désactivé à la main par un administrateur, ou identité du fournisseur
+// différente de celle du compte (un autre compte SSO avec le même e-mail ne réactive jamais ce compte ni ses jetons).
+export function onSsoLogin(u, refreshToken, sub) {
   if (u.disabled) {
-    if (u.disabledBy !== 'sso') return false;
+    if (u.disabledBy !== 'sso' || !u.oidcSub || String(u.oidcSub) !== String(sub)) return false;
     u.disabled = false;
     delete u.disabledBy;
     delete u.ssoDisabledAt;
