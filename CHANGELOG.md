@@ -1,5 +1,9 @@
 # Nouveautés de RPM
 
+## 0.7.16b
+
+- **Nouveau sélecteur de date et d'heure** aux couleurs de RPM, à la place du calendrier du navigateur : désactivation programmée des hôtes et fin des liens d'accès. Mois en toutes lettres, jour et heure choisis en un clic (heures et minutes par pas de 5), bouton « Dans 1 heure », dates passées grisées. Sur téléphone, le calendrier occupe la largeur de l'écran et les heures défilent dessous.
+
 ## 0.7.16a
 
 - **Vérification des comptes SSO, renforcée** : un compte désactivé par la vérification SSO n'est réactivé que par une reconnexion du même compte chez le fournisseur. Un autre compte du fournisseur qui aurait le même e-mail ne peut plus le réactiver, ni rendre ses jetons d'API de nouveau utilisables.

@@ -312,6 +312,60 @@ a.brand:hover .brand-icon { transform: rotate(-6deg) scale(1.05); }
 .rpm-select-menu::-webkit-scrollbar { width: 8px; }
 .rpm-select-menu::-webkit-scrollbar-thumb { background: var(--rpm-border); border-radius: 8px; }
 
+/* Sélecteur de date et d'heure (datepicker.js) : calendrier au thème, à la place de celui du système */
+.rpm-date { position: relative; }
+.input-group > .rpm-date { flex: 1 1 auto; width: 1%; min-width: 0; }
+.input-group > .rpm-date:not(:first-child) { margin-left: -1px; }
+.input-group > .rpm-date:not(:first-child) > .rpm-date-btn { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.input-group > .rpm-date:not(:last-child) > .rpm-date-btn { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.rpm-date-native { position: absolute !important; inset: 0; width: 100% !important; height: 100% !important; opacity: 0 !important; pointer-events: none !important; }
+.rpm-date-btn { display: flex; align-items: center; gap: .55rem; width: 100%; text-align: left; cursor: pointer; transition: border-color .2s, box-shadow .2s; }
+.rpm-date-icon { color: var(--rpm-muted); font-size: 1.05rem; flex: none; }
+.rpm-date-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rpm-date-btn.is-placeholder .rpm-date-label { color: var(--rpm-muted); }
+.rpm-date.is-open .rpm-date-btn { border-color: var(--rpm-accent); box-shadow: var(--rpm-ring); }
+.rpm-date.is-open .rpm-date-icon { color: var(--rpm-accent); }
+.rpm-date-btn:disabled { opacity: .55; cursor: not-allowed; }
+.rpm-date-pop { position: fixed; z-index: 2100; display: grid; grid-template-columns: auto auto; grid-template-areas: "cal time" "foot foot"; max-width: calc(100vw - 16px); background: var(--rpm-card); color: var(--rpm-text); border: 1px solid var(--rpm-border); border-radius: 16px; box-shadow: 0 24px 48px -12px rgba(0, 0, 0, .65); font-size: .875rem; animation: rpm-drop .14s ease-out backwards; overflow: hidden; }
+.rpm-date-pop.is-above { animation-name: rpm-fade-in; }
+.rpm-date-pop button:not(.btn) { font: inherit; color: inherit; background: none; border: 0; padding: 0; }
+.rpm-date-cal { grid-area: cal; padding: .8rem .8rem .6rem; }
+.rpm-date-head { display: flex; align-items: center; gap: .4rem; margin-bottom: .55rem; }
+.rpm-date-title { flex: 1; text-align: center; font-weight: 600; font-size: .95rem; }
+.rpm-date-pop .rpm-date-nav { width: 2rem; height: 2rem; display: inline-flex; align-items: center; justify-content: center; border-radius: 9px; color: var(--rpm-muted); font-size: 1.1rem; cursor: pointer; }
+.rpm-date-pop .rpm-date-nav:hover:not(:disabled) { background: color-mix(in oklab, var(--rpm-text) 8%, transparent); color: var(--rpm-text); }
+.rpm-date-pop .rpm-date-nav:disabled { opacity: .3; cursor: default; }
+.rpm-date-week, .rpm-date-grid { display: grid; grid-template-columns: repeat(7, 2.35rem); gap: .15rem; }
+.rpm-date-week span { text-align: center; font-size: .68rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--rpm-muted); padding-bottom: .3rem; }
+.rpm-date-pop .rpm-date-day { height: 2.25rem; border-radius: 10px; cursor: pointer; font-variant-numeric: tabular-nums; transition: background .12s; }
+.rpm-date-pop .rpm-date-day:hover:not(:disabled):not(.is-selected) { background: color-mix(in oklab, var(--rpm-accent) 12%, transparent); }
+.rpm-date-pop .rpm-date-day.is-today { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--rpm-accent) 55%, transparent); color: var(--rpm-accent); font-weight: 600; }
+.rpm-date-pop .rpm-date-day.is-selected { background: var(--rpm-accent); color: #fff; font-weight: 600; box-shadow: 0 6px 16px -6px var(--rpm-accent); }
+.rpm-date-pop .rpm-date-day.is-off { opacity: .28; cursor: default; }
+.rpm-date-pop .rpm-date-day:focus-visible, .rpm-date-pop .rpm-date-cell:focus-visible, .rpm-date-pop .rpm-date-nav:focus-visible { outline: 2px solid var(--rpm-accent); outline-offset: 1px; }
+.rpm-date-time { grid-area: time; display: flex; flex-direction: column; padding: .8rem .7rem .6rem; border-left: 1px solid var(--rpm-border); min-height: 0; }
+.rpm-date-time-head { display: flex; align-items: center; justify-content: center; gap: .35rem; height: 2rem; margin-bottom: .55rem; font-weight: 600; font-size: .95rem; }
+.rpm-date-time-head .ti { color: var(--rpm-muted); }
+.rpm-date-cols { display: flex; gap: .3rem; flex: 1; min-height: 0; }
+.rpm-date-col { display: flex; flex-direction: column; gap: .15rem; width: 3.1rem; max-height: 16.2rem; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--rpm-border) transparent; padding-right: 2px; }
+.rpm-date-pop .rpm-date-cell { flex: none; height: 2.05rem; border-radius: 9px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.rpm-date-pop .rpm-date-cell:hover:not(:disabled):not(.is-selected) { background: color-mix(in oklab, var(--rpm-accent) 12%, transparent); }
+.rpm-date-pop .rpm-date-cell.is-selected { background: var(--rpm-accent); color: #fff; font-weight: 600; }
+.rpm-date-pop .rpm-date-cell:disabled { opacity: .28; cursor: default; }
+.rpm-date-foot { grid-area: foot; display: flex; align-items: center; gap: .4rem; padding: .55rem .8rem; border-top: 1px solid var(--rpm-border); background: color-mix(in oklab, var(--rpm-text) 2.5%, transparent); }
+.rpm-date-foot .btn-ghost-secondary { color: var(--rpm-muted); }
+.rpm-date-foot .btn-ghost-secondary:hover { color: var(--rpm-text); }
+/* Téléphone : calendrier en pleine largeur, heures et minutes dessous, côte à côte */
+@media (max-width: 575.98px) {
+  .rpm-date-pop { left: 8px !important; right: 8px; grid-template-columns: minmax(0, 1fr); grid-template-areas: "cal" "time" "foot"; max-height: calc(100dvh - 16px); overflow-y: auto; }
+  .rpm-date-week, .rpm-date-grid { grid-template-columns: repeat(7, 1fr); }
+  .rpm-date-time { border-left: 0; border-top: 1px solid var(--rpm-border); flex-direction: row; align-items: center; gap: .6rem; padding: .55rem .8rem; min-width: 0; }
+  .rpm-date-time-head { margin: 0; flex: none; }
+  .rpm-date-cols { flex: 1; flex-direction: column; gap: .3rem; min-width: 0; }
+  .rpm-date-col { flex-direction: row; width: auto; max-height: none; overflow-x: auto; overflow-y: hidden; padding: 0; scrollbar-width: none; }
+  .rpm-date-pop .rpm-date-cell { width: 2.6rem; }
+}
+
 /* Éditeur de configuration coloré (editor.js) */
 .code-editor { position: relative; }
 .code-editor-layer, .code-editor-input {
