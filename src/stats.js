@@ -15,9 +15,9 @@ import { countryOf, geoInfo, LAN } from './geoip.js';
 import { classify } from './useragent.js';
 
 const RANGES = {
-  '24h': { buckets: 24, unit: 'hour' },
-  '7d': { buckets: 7, unit: 'day' },
-  '30d': { buckets: 30, unit: 'day' },
+  '24h': { buckets: 24, unit: 'hour', ms: 24 * 3600e3 },
+  '7d': { buckets: 7, unit: 'day', ms: 7 * 86400e3 },
+  '30d': { buckets: 30, unit: 'day', ms: 30 * 86400e3 },
 };
 export const STAT_RANGES = Object.keys(RANGES);
 export const FILTER_FIELDS = ['host', 'ip', 'country', 'status', 'path', 'browser', 'os', 'device', 'block'];
@@ -109,8 +109,14 @@ function dict() {
 async function loadDataset(range) {
   const now = Date.now();
   const starts = bucketStarts(range, now);
-  const since = starts[0];
+  // Fenêtre glissante exacte pour les totaux et les classements (24 h, 7 ou 30 jours avant maintenant).
+  // Les tranches du graphique, elles, commencent à l'heure pleine ou à minuit : avant, les totaux partaient
+  // aussi de là, et une heure entière de trafic sortait d'un coup à chaque changement d'heure (courbe en
+  // dents de scie dans Home Assistant ou tout outil qui suit le total). Les requêtes plus anciennes que la
+  // première tranche comptent dans les totaux, pas dans le graphique (tranche -1).
+  const since = Math.min(starts[0], now - RANGES[range].ms);
   const bucketOf = (t) => {
+    if (t < starts[0]) return -1;
     let lo = 0;
     let hi = starts.length - 1;
     while (lo < hi) {
@@ -320,9 +326,11 @@ function compute(ds, filters) {
     const st = col.status[i];
     const bytes = col.bytes[i];
     const cls = st >= 500 ? 's5' : st >= 400 ? 's4' : st >= 300 ? 's3' : 's2';
-    const b = series[col.bucket[i]];
-    b[cls]++;
-    b.bytes += bytes;
+    const b = series[col.bucket[i]] || null; // null : avant la première tranche du graphique (totaux seulement)
+    if (b) {
+      b[cls]++;
+      b.bytes += bytes;
+    }
     totals.requests++;
     totals.bytes += bytes;
     totals[cls]++;
@@ -331,7 +339,7 @@ function compute(ds, filters) {
     if (bk) {
       totals.blocked++;
       blocks.set(bk, (blocks.get(bk) || 0) + 1);
-      b.blocked = (b.blocked || 0) + 1;
+      if (b) b.blocked = (b.blocked || 0) + 1;
     }
     const ip = col.ip[i];
     visitors.add(ip);
