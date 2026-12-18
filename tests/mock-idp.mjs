@@ -13,6 +13,8 @@ const USERS = {
   alice: { sub: 'u-alice', email: 'alice@example.org', email_verified: true, name: 'Alice Lefèvre', preferred_username: 'alice', groups: ['admins', 'famille'] },
   // e-mail non vérifié (claim email_verified absent) : ne doit pas suffire pour être admin
   mallory: { sub: 'u-mallory', email: 'boss@corp.test', name: 'Mallory', preferred_username: 'mallory', groups: [] },
+  // Autre compte du fournisseur avec le même e-mail vérifié qu'alice (tests de la réactivation SSO)
+  alicebis: { sub: 'u-alice-bis', email: 'alice@example.org', email_verified: true, name: 'Alice bis', preferred_username: 'alicebis', groups: ['admins'] },
   bob: { sub: 'u-bob', email: 'bob@example.org', email_verified: true, name: 'Bob', preferred_username: 'bob', groups: ['invites'] },
 };
 let currentUser = process.env.MOCK_USER || 'alice';

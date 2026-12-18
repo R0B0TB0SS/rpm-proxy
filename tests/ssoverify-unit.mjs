@@ -191,8 +191,10 @@ try {
     assert.equal(tokens.body.find((x) => x.userId === alice.id).ownerDisabled, true);
   });
 
-  await check('reconnexion SSO réussie : compte réactivé, jetons d\'API de nouveau acceptés', async () => {
-    assert.equal(sv.onSsoLogin(alice, 'rt-nouveau'), true);
+  await check('reconnexion SSO réussie du même compte : réactivé, jetons d\'API de nouveau acceptés ; une autre identité au même e-mail ne le réactive pas', async () => {
+    assert.equal(sv.onSsoLogin(alice, 'rt-autre', 'u-intrus'), false, 'autre identité du fournisseur');
+    assert.equal(alice.disabled, true);
+    assert.equal(sv.onSsoLogin(alice, 'rt-nouveau', 'u-alice'), true);
     assert.equal(alice.disabled, false);
     assert.equal(alice.disabledBy, undefined);
     assert.equal(alice.ssoRefresh, 'rt-nouveau');
@@ -205,7 +207,7 @@ try {
     assert.equal((await call('PUT', `/api/users/${alice.id}`, { s: sB, body: { disabled: true } })).code, 200);
     assert.equal(alice.disabledBy, undefined);
     assert.equal((await call('GET', '/api/proxy-hosts', { t: tA })).code, 401);
-    assert.equal(sv.onSsoLogin(alice, 'rt-x'), false);
+    assert.equal(sv.onSsoLogin(alice, 'rt-x', 'u-alice'), false);
     assert.equal(alice.disabled, true);
     assert.equal((await call('PUT', `/api/users/${alice.id}`, { s: sB, body: { disabled: false } })).code, 200);
   });
@@ -282,11 +284,15 @@ try {
       assert.notEqual(alice.ssoRefresh, before);
     });
 
-    await check('OpenID réel : retiré du groupe chez le fournisseur → désactivé ; remis puis reconnecté → réactivé', async () => {
+    await check('OpenID réel : retiré du groupe chez le fournisseur → désactivé ; autre identité au même e-mail refusée ; remis puis reconnecté → réactivé', async () => {
       await fetch(`${IDP}/set-groups?u=alice&g=famille`);
       assert.equal(await sv.checkUser(alice), 'lost');
       assert.equal(alice.disabled, true);
       await fetch(`${IDP}/set-groups?u=alice&g=admins,famille`);
+      const intrus = await loginAs('alicebis');
+      assert.equal(intrus.statusCode, 403, 'autre identité au même e-mail : refusée');
+      assert.equal(alice.disabled, true);
+      assert.equal(alice.oidcSub, 'u-alice', 'compte non rattaché à l\'autre identité');
       const r = await loginAs('alice');
       assert.equal(r.statusCode, 302, r.body);
       assert.equal(alice.disabled, false);
