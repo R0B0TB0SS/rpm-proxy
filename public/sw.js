@@ -2,7 +2,7 @@
 // instantanément. Seule l'interface est mise en cache : les données (/api/) ne le sont jamais.
 const VERSION = new URL(self.location.href).searchParams.get('v') || 'dev';
 const CACHE = `rpm-${VERSION}`;
-const SHELL = ['/', '/i18n-en.js', '/i18n.js', '/app.js', '/custom.css', '/editor.js', '/responsive.js', '/select.js', '/datepicker.js', '/logo.svg', '/manifest.webmanifest', '/vendor/alpine.min.js', '/vendor/tabler.min.css', '/vendor/tabler.min.js', '/vendor/tabler-icons.min.css', '/icons/icon-192.png'];
+const SHELL = ['/', '/i18n-en.js', '/i18n.js', '/app.js', '/custom.css', '/editor.js', '/responsive.js', '/select.js', '/datepicker.js', '/suggest.js', '/logo.svg', '/manifest.webmanifest', '/vendor/alpine.min.js', '/vendor/tabler.min.css', '/vendor/tabler.min.js', '/vendor/tabler-icons.min.css', '/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));

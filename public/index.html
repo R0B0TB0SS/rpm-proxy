@@ -22,6 +22,7 @@
 <script defer src="/vendor/tabler.min.js"></script>
 <script defer src="/select.js"></script>
 <script defer src="/datepicker.js"></script>
+<script defer src="/suggest.js"></script>
 <script defer src="/editor.js"></script>
 <script defer src="/responsive.js"></script>
 <script defer src="/vendor/alpine.min.js"></script>
@@ -2073,7 +2074,7 @@
                         </div>
                         <div class="mb-3">
                           <label class="form-label">Tags</label>
-                          <input type="text" class="form-control" x-model="modal.data.tagsText" placeholder="média, maison" list="rpm-tags" maxlength="300">
+                          <input type="text" class="form-control" x-model="modal.data.tagsText" placeholder="média, maison" list="rpm-tags" data-suggest="multi" maxlength="300">
                           <datalist id="rpm-tags"><template x-for="t in allTags()" :key="t"><option :value="t"></option></template></datalist>
                           <small class="form-hint">Séparés par des virgules. Pour filtrer et agir sur plusieurs hôtes à la fois.</small>
                         </div>

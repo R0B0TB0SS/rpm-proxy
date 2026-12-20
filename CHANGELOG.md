@@ -1,5 +1,10 @@
 # Nouveautés de RPM
 
+## 0.7.16e
+
+- **Menus qui ne sont plus coupés** : le menu « Ajouter certificat » (et tout menu ouvert dans une carte courte) s'affiche en entier au lieu d'être tronqué par le bord de la carte.
+- **Suggestions de tags au thème de RPM** : dans la fiche d'un hôte et dans les actions groupées (« Ajouter / Retirer un tag »), la liste du navigateur est remplacée par un menu assorti au panel. Recherche sans accents ni majuscules, choix à la souris ou au clavier (flèches, Entrée, Échap), et les tags déjà saisis ne sont plus proposés.
+
 ## 0.7.16d
 
 - **Statistiques du trafic, totaux lissés** : le nombre de requêtes, de visiteurs et d'octets des dernières 24 heures (et des 7 ou 30 derniers jours) porte maintenant exactement sur cette durée, jusqu'à la minute. Avant, la période commençait à l'heure pleine : à chaque changement d'heure, une heure entière de trafic disparaissait d'un coup, d'où une courbe en dents de scie dans Home Assistant. Le graphique du tableau de bord garde ses tranches d'une heure.

@@ -181,6 +181,10 @@ html[data-bs-theme="light"] .alert-warning { color: #b45309; }
 .navbar .dropdown-menu { z-index: 1040; }
 /* La ligne dont le menu ⋮ est ouvert passe au-dessus des suivantes */
 tbody tr:has(> td > .dropdown > .dropdown-menu.show) { position: relative; z-index: 5; }
+/* Menu ouvert dans une carte courte (« Ajouter certificat », actions d'une seule ligne…) : la carte le laisse
+   dépasser au lieu de le couper (overflow: hidden sert aux coins arrondis), et passe devant la suite de la page */
+.card:has(.dropdown-menu.show) { overflow: visible; position: relative; z-index: 6; }
+.card:has(.dropdown-menu.show) > .card-status-top { border-top-left-radius: inherit; border-top-right-radius: inherit; }
 
 /* =============================================================================
    Chargement et animations
@@ -311,6 +315,10 @@ a.brand:hover .brand-icon { transform: rotate(-6deg) scale(1.05); }
 .rpm-select-empty { padding: .6rem .7rem; color: var(--rpm-muted); }
 .rpm-select-menu::-webkit-scrollbar { width: 8px; }
 .rpm-select-menu::-webkit-scrollbar-thumb { background: var(--rpm-border); border-radius: 8px; }
+/* Suggestions des champs texte (suggest.js), au même style que les listes déroulantes */
+.rpm-suggest-menu .rpm-select-option { padding: .45rem .65rem; gap: .55rem; }
+.rpm-suggest-icon { color: var(--rpm-muted); font-size: .95rem; }
+.rpm-suggest-menu .rpm-select-option.is-active .rpm-suggest-icon { color: var(--rpm-accent); }
 
 /* Sélecteur de date et d'heure (datepicker.js) : calendrier au thème, à la place de celui du système */
 .rpm-date { position: relative; }
