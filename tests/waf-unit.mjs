@@ -27,7 +27,7 @@ const check = (name, fn) => {
   }
 };
 const line = (id) => JSON.stringify({ transaction: {
-  client_ip: '192.168.129.39', time_stamp: 'Mon Dec 21 22:50:03 2026', unique_id: id,
+  client_ip: '192.168.129.39', time_stamp: 'Mon Dec 21 22:50:03 2026', server_id: 'x'.repeat(40), client_port: 50000, host_ip: '192.168.130.2', host_port: 443, unique_id: id,
   request: { method: 'GET', uri: '/', headers: { host: 'pve.demo.lan' } }, response: { http_code: 403 },
   messages: [
     { message: 'XSS Filter - Category 2: Event Handler Vector', details: { ruleId: '941120', data: 'x', severity: '2' } },
@@ -58,6 +58,19 @@ check('après l\'archivage (copie puis vidage), les nouvelles alertes sont toujo
 check('alertes déjà lues : jamais comptées deux fois', () => {
   assert.deepEqual(ids(), ['b1', 'a2', 'a1']);
   assert.equal(waf.topRules(7)[0].count, 3);
+});
+check('journal vidé puis revenu à la même taille entre deux lectures : alerte lue', () => {
+  const size = fs.statSync(log).size;
+  fs.truncateSync(log);
+  write('c1');
+  assert.equal(fs.statSync(log).size, size);
+  assert.deepEqual(ids(), ['c1', 'b1', 'a2', 'a1']);
+});
+check('journal vidé puis devenu plus gros entre deux lectures : toutes les alertes lues', () => {
+  fs.truncateSync(log);
+  for (const id of ['d1', 'd2', 'd3']) write(id);
+  assert.deepEqual(ids(), ['d3', 'd2', 'd1', 'c1', 'b1', 'a2', 'a1']);
+  assert.equal(ids().length, 7);
 });
 
 fs.closeSync(fd);

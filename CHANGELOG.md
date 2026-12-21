@@ -2,6 +2,7 @@
 
 ## 0.7.18c
 
+- CrowdSec, trafic en direct et détection des pics : les nouvelles requêtes sont de nouveau vues après l'archivage quotidien des journaux. nginx n'avait pas le droit de rouvrir ses journaux et continuait d'écrire dans l'archive jusqu'à son prochain rechargement : pendant ce temps, CrowdSec ne bannissait plus personne.
 - Pare-feu applicatif : les alertes ne disparaissent plus du panel après l'archivage quotidien des journaux. Le pare-feu continuait d'écrire dans le journal archivé, et la page affichait « Aucune alerte » alors que des requêtes étaient bloquées. Si votre serveur est concerné, cette mise à jour redémarre nginx une fois : les sites sont coupés un court instant.
 
 ## 0.7.18b

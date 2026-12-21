@@ -218,7 +218,10 @@ else
   sed -i "/^events/i # Streams TCP/UDP gérés par RPM\ninclude $NGX_DIR/stream.con[f];\n" /etc/nginx/nginx.conf
 fi
 mkdir -p /var/log/nginx/rpm /var/cache/nginx/rpm /var/cache/nginx/rpm-hosts
-chown root:adm /var/log/nginx/rpm && chmod 750 /var/log/nginx/rpm
+# 751 et non 750 : les processus de nginx (www-data) doivent traverser le dossier pour rouvrir leurs journaux
+# après l'archivage. Sinon ils écrivent dans l'archive, et CrowdSec ne voit plus les requêtes.
+# Les journaux restent en 640 : illisibles pour les autres utilisateurs.
+chown root:adm /var/log/nginx/rpm && chmod 751 /var/log/nginx/rpm
 chown www-data:www-data /var/cache/nginx/rpm /var/cache/nginx/rpm-hosts
 # Pare-feu applicatif : réglages ModSecurity de RPM (seulement si ModSecurity et la CRS sont installés)
 if [[ -d /usr/share/modsecurity-crs/rules && -n $(ls /etc/nginx/modules-enabled/ 2>/dev/null | grep -i modsecurity) ]]; then
@@ -298,7 +301,7 @@ EOF
 # Seul un redémarrage de nginx lui fait rouvrir le bon fichier (fait une seule fois, si nécessaire).
 NGINX_PID=$(cat /run/nginx.pid 2>/dev/null || true)
 NGINX_FDS=$(ls -l "/proc/${NGINX_PID:-0}/fd" 2>/dev/null || true)
-if [[ $NGINX_FDS =~ modsec_audit\.log(\.[0-9]|\ \(deleted\)) ]]; then
+if [[ $NGINX_FDS =~ modsec_audit\.log([.-][0-9]|\ \(deleted\)) ]]; then
   echo "    Journal du pare-feu applicatif archivé encore utilisé : redémarrage de nginx"
   { nginx -t && systemctl restart nginx; } || echo "!!! nginx n'a pas été redémarré : les alertes du pare-feu resteront absentes du panel."
 fi

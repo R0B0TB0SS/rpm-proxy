@@ -11,6 +11,8 @@ const MAX = 500;
 let events = [];
 let offset = 0;
 let inode = null;
+let head = Buffer.alloc(0); // début du fichier : change quand le journal est vidé sur place (copytruncate)
+const HEAD = 512;
 let timer = null;
 
 function hostIdFor(domain) {
@@ -52,6 +54,16 @@ export function parseAudit(line) {
   };
 }
 
+function readAt(pos, len) {
+  const fd = fs.openSync(config.wafAuditLog, 'r');
+  try {
+    const buf = Buffer.alloc(len);
+    return buf.subarray(0, fs.readSync(fd, buf, 0, len, pos));
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 function poll() {
   let st;
   try {
@@ -59,21 +71,21 @@ function poll() {
   } catch {
     return;
   }
-  // Rotation ou remise à zéro du journal
-  if (st.ino !== inode || st.size < offset) {
+  // Rotation ou remise à zéro du journal, y compris s'il a déjà retrouvé sa taille depuis (début différent)
+  if (st.ino !== inode || st.size < offset || (head.length && !readAt(0, head.length).equals(head))) {
     inode = st.ino;
     offset = 0;
+    head = Buffer.alloc(0);
   }
   if (st.size === offset) return;
   const len = Math.min(st.size - offset, 8 * 1024 * 1024);
-  const buf = Buffer.alloc(len);
-  const fd = fs.openSync(config.wafAuditLog, 'r');
-  fs.readSync(fd, buf, 0, len, offset);
-  fs.closeSync(fd);
+  const buf = readAt(offset, len);
   const text = buf.toString('utf8');
   const end = text.lastIndexOf('\n');
   if (end < 0) return;
-  offset += Buffer.byteLength(text.slice(0, end + 1));
+  // Début repris des octets lus, et non d'une relecture : le journal a pu être vidé entre-temps
+  if (offset === 0) head = Buffer.from(buf.subarray(0, Math.min(HEAD, buf.lastIndexOf(10) + 1)));
+  offset += buf.lastIndexOf(10) + 1;
   for (const line of text.slice(0, end).split('\n')) {
     const e = line.trim() && parseAudit(line);
     if (e && e.rules.length) events.unshift(e);
@@ -93,10 +105,15 @@ export function start() {
       // Aligner sur le début d'une ligne
       while (offset < st.size && fs.readSync(fd, b, 0, 1, offset - 1) && b[0] !== 10) offset++;
       fs.closeSync(fd);
+      head = Buffer.from(readAt(0, Math.min(HEAD, offset)));
     }
   } catch { /* pas encore de journal */ }
   poll();
-  timer = setInterval(poll, 3000);
+  timer = setInterval(() => {
+    try {
+      poll();
+    } catch { /* journal illisible un instant (archivage) : nouvel essai dans 3 s */ }
+  }, 3000);
   timer.unref?.();
 }
 
@@ -124,4 +141,5 @@ export const resetForTests = () => {
   events = [];
   offset = 0;
   inode = null;
+  head = Buffer.alloc(0);
 };

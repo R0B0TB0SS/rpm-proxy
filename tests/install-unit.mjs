@@ -53,6 +53,9 @@ ok('archivage : journal du pare-feu copié puis vidé, jamais renommé ; les aut
   assert.match(other.body, /USR1/);
   assert.doesNotMatch(other.body, /copytruncate/);
 });
+ok('dossier des journaux traversable par nginx (réouverture après l\'archivage), sans être listable', () => {
+  assert.match(script, /chown root:adm \/var\/log\/nginx\/rpm && chmod 751 \/var\/log\/nginx\/rpm\n/);
+});
 ok('mise à jour : nginx redémarré seulement si le journal du pare-feu est déjà archivé', () => {
   const from = script.indexOf('if [[ $NGINX_FDS =~');
   const part = script.slice(from, script.indexOf('\nfi\n', from) + 4);
@@ -65,6 +68,7 @@ ok('mise à jour : nginx redémarré seulement si le journal du pare-feu est dé
   assert.equal(restarted(`${L}.1`), true);
   assert.equal(restarted(`${L}.2 (deleted)`), true);
   assert.equal(restarted(`${L} (deleted)`), true);
+  assert.equal(restarted(`${L}-20261221`), true); // option dateext de logrotate
 });
 
 // Bloc du lien, avec des chemins jetables à la place de /usr/bin et /usr/local/bin
