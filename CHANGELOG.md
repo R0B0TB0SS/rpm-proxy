@@ -1,5 +1,9 @@
 # Nouveautés de RPM
 
+## 0.7.18c
+
+- Pare-feu applicatif : les alertes ne disparaissent plus du panel après l'archivage quotidien des journaux. Le pare-feu continuait d'écrire dans le journal archivé, et la page affichait « Aucune alerte » alors que des requêtes étaient bloquées. Si votre serveur est concerné, cette mise à jour redémarre nginx une fois : les sites sont coupés un court instant.
+
 ## 0.7.18b
 
 - Graphique des clients bloqués de l'onglet CrowdSec : un client banni par CrowdSec compte maintenant dans la tranche de son bannissement, même s'il n'est jamais revenu. Avant, seuls les clients dont une requête avait été refusée ensuite apparaissaient, et la plupart des outils de scan, qui s'arrêtent dès le bannissement, manquaient.

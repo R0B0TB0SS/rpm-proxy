@@ -31,6 +31,42 @@ ok('lanceur : gestion par scripts (host, stream, cert, link, export) vers src/cl
   assert.ok(launcher.indexOf('host|stream|cert|link|export)') < launcher.indexOf('*) as_rpm'));
 });
 
+// Archivage des journaux : ModSecurity garde son fichier ouvert, il ne doit jamais être renommé (avant la
+// 0.7.18c, les alertes du pare-feu disparaissaient du panel après le premier archivage quotidien).
+const rotate = script.slice(script.indexOf("cat > /etc/logrotate.d/rpm-proxy <<'EOF'\n"), script.indexOf('# Installations antérieures à la 0.7.18c'));
+const stanzas = [...rotate.matchAll(/^(\/var\/log[^{]*)\{\n([\s\S]*?)\n\}/gm)].map((m) => ({ globs: m[1].trim().split(/\s+/), body: m[2] }));
+ok('archivage : chaque journal couvert par une seule règle', () => {
+  const D = '/var/log/nginx/rpm/';
+  const files = ['proxy-host-1_access.log', 'proxy-host-1_error.log', 'redirection-host-2_access.log', 'dead-host-3_error.log', 'default-host_access.log', 'mon-site.log', 'mail.log', 'module.log', 'modsec_audit.log'];
+  const all = stanzas.flatMap((s) => s.globs);
+  for (const f of files) {
+    const hits = bash('n=0; for g in $GLOBS; do [[ $F == $g ]] && n=$((n+1)); done; echo $n', { F: D + f, GLOBS: all.join(' '), MSYS_NO_PATHCONV: '1', MSYS2_ENV_CONV_EXCL: '*' }).trim();
+    assert.equal(hits, '1', f);
+  }
+});
+ok('archivage : journal du pare-feu copié puis vidé, jamais renommé ; les autres rouverts par nginx', () => {
+  assert.equal(stanzas.length, 2);
+  const waf = stanzas.find((s) => s.globs.includes('/var/log/nginx/rpm/modsec_audit.log'));
+  const other = stanzas.find((s) => s !== waf);
+  assert.match(waf.body, /^\s*copytruncate$/m);
+  assert.doesNotMatch(waf.body, /^\s*create/m);
+  assert.match(other.body, /USR1/);
+  assert.doesNotMatch(other.body, /copytruncate/);
+});
+ok('mise à jour : nginx redémarré seulement si le journal du pare-feu est déjà archivé', () => {
+  const from = script.indexOf('if [[ $NGINX_FDS =~');
+  const part = script.slice(from, script.indexOf('\nfi\n', from) + 4);
+  assert.ok(from > 0);
+  const restarted = (fds) => bash(`set -euo pipefail; nginx() { :; }; systemctl() { echo "ACTION $*"; }\n${part}`, { NGINX_FDS: fds, MSYS2_ENV_CONV_EXCL: '*' }).includes('ACTION restart nginx');
+  const L = 'l-wx------ 1 root root 64 Dec 21 22:50 9 -> /var/log/nginx/rpm/modsec_audit.log';
+  assert.equal(restarted(L), false);
+  assert.equal(restarted(''), false);
+  assert.equal(restarted(L.replace('modsec_audit.log', 'proxy-host-1_access.log.1')), false);
+  assert.equal(restarted(`${L}.1`), true);
+  assert.equal(restarted(`${L}.2 (deleted)`), true);
+  assert.equal(restarted(`${L} (deleted)`), true);
+});
+
 // Bloc du lien, avec des chemins jetables à la place de /usr/bin et /usr/local/bin
 const block = script.split('\n').filter((l) => /^if \[\[ -L \$CLI_LINK/.test(l));
 assert.equal(block.length, 1, 'bloc du lien introuvable dans install.sh');

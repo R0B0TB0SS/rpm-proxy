@@ -267,7 +267,8 @@ systemctl enable --now certbot.timer 2>/dev/null || true
 
 echo "==> Journaux nginx par hôte (rotation quotidienne, 31 jours)"
 cat > /etc/logrotate.d/rpm-proxy <<'EOF'
-/var/log/nginx/rpm/*.log {
+# Tous les journaux sauf modsec_audit.log (motifs disjoints : logrotate refuse un fichier cité deux fois)
+/var/log/nginx/rpm/[!m]*.log /var/log/nginx/rpm/m[!o]*.log /var/log/nginx/rpm/mo[!d]*.log /var/log/nginx/rpm/mod[!s]*.log {
     daily
     rotate 31
     missingok
@@ -280,7 +281,27 @@ cat > /etc/logrotate.d/rpm-proxy <<'EOF'
         [ -s /run/nginx.pid ] && kill -USR1 "$(cat /run/nginx.pid)"
     endscript
 }
+# Alertes du pare-feu applicatif : ModSecurity ouvre ce fichier au démarrage de nginx et ne le rouvre jamais
+# (ni sur USR1, ni au rechargement). Renommé, il recevrait encore les alertes et le panel n'en verrait plus :
+# il est donc copié puis vidé sur place.
+/var/log/nginx/rpm/modsec_audit.log {
+    daily
+    rotate 31
+    missingok
+    notifempty
+    compress
+    delaycompress
+    copytruncate
+}
 EOF
+# Installations antérieures à la 0.7.18c : ModSecurity écrit encore dans un journal déjà archivé.
+# Seul un redémarrage de nginx lui fait rouvrir le bon fichier (fait une seule fois, si nécessaire).
+NGINX_PID=$(cat /run/nginx.pid 2>/dev/null || true)
+NGINX_FDS=$(ls -l "/proc/${NGINX_PID:-0}/fd" 2>/dev/null || true)
+if [[ $NGINX_FDS =~ modsec_audit\.log(\.[0-9]|\ \(deleted\)) ]]; then
+  echo "    Journal du pare-feu applicatif archivé encore utilisé : redémarrage de nginx"
+  { nginx -t && systemctl restart nginx; } || echo "!!! nginx n'a pas été redémarré : les alertes du pare-feu resteront absentes du panel."
+fi
 
 echo "==> Service systemd"
 cat > /etc/systemd/system/rpm-proxy.service <<'EOF'
