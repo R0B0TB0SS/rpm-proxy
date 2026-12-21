@@ -1,5 +1,5 @@
 // Interface RPM — mise en page calquée sur Nginx Proxy Manager 2.17 (Tabler), pilotée par Alpine.js
-const VERSION = '0.7.16f';
+const VERSION = '0.7.16g';
 
 const blank = {
   proxy: () => ({ domains: [], forwardScheme: 'http', forwardHost: '', forwardPort: 80, certificateId: '', accessListId: '', sslForced: false, http2: false, hsts: false, hstsSubdomains: false, websockets: false, blockExploits: false, cachingEnabled: false, advancedConfig: '', locations: [], enabled: true, geo: { mode: 'off', countries: [] }, forwardAuth: { enabled: false, provider: 'authentik', url: '', excludePaths: [] } }),
@@ -1053,7 +1053,11 @@ window.rpmApp = () => ({
     const st = this.stats;
     if (!st || !this.filterForm) return [];
     switch (this.filterForm.field) {
-      case 'host': return st.hosts.map((h) => ({ value: h.key, label: h.label, count: h.requests }));
+      case 'host': {
+        // Hôtes les plus actifs d'abord (avec leur nombre de requêtes), puis tous les autres hôtes configurés
+        const top = st.hosts.map((h) => ({ value: h.key, label: h.label, count: h.requests }));
+        return [...top, ...(st.hostChoices || []).filter((h) => !top.some((t) => t.value === h.key)).map((h) => ({ value: h.key, label: h.label }))];
+      }
       case 'country': return st.countries.map((c) => ({ value: c.cc, label: this.countryName(c.cc), count: c.count }));
       case 'ip': return st.clients.map((c) => ({ value: c.ip, label: c.ip, count: c.count }));
       case 'status': return [...['2xx', '3xx', '4xx', '5xx'].map((v) => ({ value: v, label: v })), ...st.statuses.map((x) => ({ value: String(x.code), label: String(x.code), count: x.count }))];

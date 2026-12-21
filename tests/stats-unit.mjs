@@ -76,5 +76,41 @@ await check('total stable : décaler la fenêtre de quelques minutes ne change l
   assert.ok(Math.abs(s.totals.requests - 288) <= 1, `total ${s.totals.requests}`);
 });
 
+// Filtre « hôte » : un domaine saisi à la main (hôte absent des 10 plus actifs, donc des suggestions)
+// doit trouver ses requêtes. Avant, il était comparé à l'identifiant interne et ne trouvait rien.
+store.data.proxyHosts.push({ id: 1, domains: ['demo.lan', 'Web-Admin.Example.FR'] }, { id: 2, domains: ['autre.lan'] });
+fs.writeFileSync(path.join(process.env.RPM_LOG_DIR, 'proxy-host-2_access.log'), [line(now - 3600e3), line(now - 7200e3)].join('\n') + '\n');
+
+await check('filtre hôte par identifiant interne', async () => {
+  const s = await stats.getStats('24h', { fresh: true, filters: [{ field: 'host', op: 'eq', value: 'proxy-host-2' }] });
+  assert.equal(s.totals.requests, 2);
+});
+
+await check('filtre hôte par nom de domaine saisi (casse et point final ignorés)', async () => {
+  const byKey = await stats.getStats('24h', { filters: [{ field: 'host', op: 'eq', value: 'proxy-host-1' }] });
+  const byDomain = await stats.getStats('24h', { filters: [{ field: 'host', op: 'eq', value: 'web-admin.example.fr.' }] });
+  assert.ok(byKey.totals.requests > 0);
+  assert.equal(byDomain.totals.requests, byKey.totals.requests);
+  assert.equal(byDomain.filters[0].label, 'web-admin.example.fr.');
+});
+
+await check('filtre hôte « n\'est pas » avec un domaine', async () => {
+  const all = await stats.getStats('24h', {});
+  const s = await stats.getStats('24h', { filters: [{ field: 'host', op: 'ne', value: 'autre.lan' }] });
+  assert.equal(s.totals.requests, all.totals.requests - 2);
+});
+
+await check('domaine inconnu : aucune requête (et pas d\'erreur)', async () => {
+  const s = await stats.getStats('24h', { filters: [{ field: 'host', op: 'eq', value: 'inconnu.lan' }] });
+  assert.equal(s.totals.requests, 0);
+});
+
+await check('suggestions : tous les hôtes configurés, pas seulement les plus actifs', async () => {
+  const s = await stats.getStats('24h', {});
+  const keys = s.hostChoices.map((h) => h.key);
+  assert.ok(keys.includes('proxy-host-1') && keys.includes('proxy-host-2') && keys.includes('default-host'));
+  assert.equal(s.hostChoices.find((h) => h.key === 'proxy-host-2').label, 'autre.lan');
+});
+
 console.log(`Résultat : ${ok} réussis, ${ko} échoués`);
 process.exit(ko ? 1 : 0);

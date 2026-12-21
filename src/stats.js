@@ -86,6 +86,29 @@ export function hostInfo(key) {
   return { key, label: h ? h.domains[0] : `${kindLabel} #${id} (supprimé)`, kind: kindLabel, deleted: !h };
 }
 
+// Journaux d'un filtre « hôte » : l'identifiant interne (proxy-host-12) ou un nom de domaine saisi à la main
+// (« web-admin.exemple.fr » : tous les hôtes qui portent ce domaine). Avant, un domaine tapé dans le filtre
+// ne correspondait à aucun journal et les statistiques restaient vides.
+export function hostKeysFor(value) {
+  const v = String(value || '').trim();
+  if (FILE.test(`${v}_access.log`)) return [v];
+  const d = v.toLowerCase().replace(/\.$/, '');
+  if (!d) return [];
+  const keys = [];
+  for (const [kind, [coll]] of Object.entries(KIND)) {
+    for (const h of store.data[coll] || []) if ((h.domains || []).some((x) => String(x).toLowerCase() === d)) keys.push(`${kind}-${h.id}`);
+  }
+  return keys;
+}
+
+// Tous les hôtes configurés (suggestions du filtre « hôte », pas seulement les 10 plus actifs)
+export function hostChoices() {
+  const out = [];
+  for (const [kind, [coll]] of Object.entries(KIND)) for (const h of store.data[coll] || []) out.push({ key: `${kind}-${h.id}`, label: h.domains?.[0] || `#${h.id}` });
+  out.push({ key: 'default-host', label: 'Site par défaut' });
+  return out;
+}
+
 // Dictionnaire valeur ↔ index
 function dict() {
   const map = new Map();
@@ -256,8 +279,8 @@ function compilePredicate(ds, filters) {
     const matcher = (value) => {
       switch (field) {
         case 'host': {
-          const idx = ds.hosts.indexOf(value);
-          return (i) => ds.col.host[i] === idx;
+          const idx = new Set(hostKeysFor(value).map((k) => ds.hosts.indexOf(k)).filter((x) => x >= 0));
+          return (i) => idx.has(ds.col.host[i]);
         }
         case 'ip': {
           const idx = ds.ips.indexOf(value);
@@ -403,5 +426,6 @@ export async function getStats(range = '24h', { fresh = false, filters = [] } = 
     geo: geoInfo(),
     lan: LAN,
     ...compute(ds, fl),
+    hostChoices: hostChoices(),
   };
 }

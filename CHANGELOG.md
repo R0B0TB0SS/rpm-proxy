@@ -1,5 +1,9 @@
 # Nouveautés de RPM
 
+## 0.7.16g
+
+- **Filtre « Hôte » des statistiques corrigé** : un domaine tapé à la main dans le filtre (par exemple un hôte qui ne fait pas partie des 10 plus actifs) affichait « Aucune requête » alors que le direct montrait du trafic. Le domaine est maintenant reconnu, et les suggestions proposent tous vos hôtes, pas seulement les plus actifs.
+
 ## 0.7.16f
 
 - **Exception au « Forcer SSL » pour les proxys en amont** : dans Paramètres → Réseau et diagnostic, choisissez les plages d'adresses dont les connexions ne sont jamais renvoyées vers HTTPS. Préréglages Cloudflare, Fastly et réseau local (tunnel Cloudflare, Tailscale, proxy local), plus vos propres plages. Cela évite la boucle de redirection quand un proxy joint RPM en HTTP, par exemple Cloudflare en mode « Flexible ». RPM se fie à l'adresse de la connexion, jamais à l'en-tête X-Forwarded-For, qui se falsifie.
