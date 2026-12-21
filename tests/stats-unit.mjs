@@ -112,5 +112,35 @@ await check('suggestions : tous les hôtes configurés, pas seulement les plus a
   assert.equal(s.hostChoices.find((h) => h.key === 'proxy-host-2').label, 'autre.lan');
 });
 
+// Clients bloqués dans le temps (onglet CrowdSec) : adresses distinctes par tranche et par source
+{
+  const blk = (t, ip, cause) => `[${stamp(t)}] - 403 - GET https demo.lan "/" [Client ${ip}] [Length 0] [Gzip -] [Sent-to -] "curl" "-" [Cache -] [Block ${cause}]`;
+  const t1 = Math.floor((now - 2 * 3600e3) / 3600e3) * 3600e3 + 600e3; // 10 min après une heure pleine : jamais à cheval
+  fs.writeFileSync(path.join(process.env.RPM_LOG_DIR, 'proxy-host-3_access.log'), [
+    blk(t1, '198.51.100.1', 'crowdsec'), blk(t1 + 1000, '198.51.100.1', 'crowdsec'), // même client, 2 requêtes
+    blk(t1 + 2000, '198.51.100.2', 'blocklist'), blk(t1 + 3000, '198.51.100.3', 'blocklist'),
+    blk(t1 + 4000, '198.51.100.4', 'geo'), // autre cause : ignorée
+    blk(now - 30 * 3600e3, '198.51.100.9', 'crowdsec'), // hors des 24 h
+  ].join('\n') + '\n');
+  await check('clients bloqués : distincts par source, requêtes comptées, autres causes ignorées', async () => {
+    const r = await stats.blockedClients('24h', { fresh: true });
+    assert.equal(r.series.length, 24);
+    assert.deepEqual(r.totals.crowdsec, { clients: 1, requests: 2 });
+    assert.deepEqual(r.totals.blocklist, { clients: 2, requests: 2 });
+    assert.equal(r.totals.clients, 3);
+    const sum = r.series.reduce((n, b) => n + b.crowdsec + b.blocklist, 0);
+    assert.equal(sum, 3, 'les 3 clients dans une seule tranche horaire');
+  });
+  await check('clients bloqués : 7 jours inclut le client d\'il y a 30 h, en tranches journalières', async () => {
+    const r = await stats.blockedClients('7d', { fresh: true });
+    assert.equal(r.unit, 'day');
+    assert.equal(r.totals.crowdsec.clients, 2);
+  });
+  await check('clients bloqués : période inconnue → 24 h', async () => {
+    const r = await stats.blockedClients('1an');
+    assert.equal(r.range, '24h');
+  });
+}
+
 console.log(`Résultat : ${ok} réussis, ${ko} échoués`);
 process.exit(ko ? 1 : 0);

@@ -153,7 +153,7 @@
           </div>
         </div>
         <div class="nav-item dropdown ms-2">
-          <a href="#" class="nav-link d-flex lh-1 text-reset p-0" data-bs-toggle="dropdown" aria-label="Menu utilisateur" @click.prevent>
+          <a href="#" class="nav-link d-flex lh-1 text-reset user-menu-link" data-bs-toggle="dropdown" aria-label="Menu utilisateur" @click.prevent>
             <span class="avatar avatar-sm rpm-avatar" :class="avatarColor(auth.user?.name)"><span x-text="initials(auth.user?.name)"></span><template x-if="auth.user?.avatar"><img :src="gravatar(auth.user?.avatar)" alt="" loading="lazy" referrerpolicy="no-referrer" @error="$el.remove()"></template></span>
             <div class="d-none d-xl-block ps-2">
               <div x-text="auth.user?.name"></div>
@@ -1167,9 +1167,9 @@
           <!-- Indicateurs -->
           <div class="row g-3 mb-3">
             <template x-for="k in [
-                { label: 'Clients bloqués', icon: 'ti-ban', value: () => fmtNum(cs?.stats.active), sub: () => 'actuellement' },
+                { label: 'Clients bloqués', icon: 'ti-ban', value: () => fmtNum(cs?.stats.active), sub: () => cs ? `actuellement · ${fmtNum(cs.stats.listIps24h || 0)} par les listes (24 h)` : '' },
                 { label: 'Détections (24 h)', icon: 'ti-alert-triangle', value: () => fmtNum(cs?.stats.alerts24h), sub: () => cs ? `${fmtNum(cs.stats.bannedIps30d)} clients différents sur 30 jours` : '' },
-                { label: 'Requêtes refusées', icon: 'ti-shield-x', value: () => fmtNum(cs?.stats.blockedRequests), sub: () => 'par les blocages en cours' },
+                { label: 'Requêtes refusées', icon: 'ti-shield-x', value: () => fmtNum(cs?.stats.blockedRequests), sub: () => csBlocked24 ? `par les blocages en cours · ${fmtNum(csBlocked24.totals.blocklist.requests)} par les listes (24 h)` : 'par les blocages en cours' },
                 { label: 'Motif principal', icon: 'ti-target-arrow', text: true, value: () => csTopScenario()?.label || '—', sub: () => csTopScenario() ? plural(csTopScenario().count, 'détection sur 30 jours', 'détections sur 30 jours') : 'aucune détection' },
               ]" :key="k.label">
               <div class="col-6 col-lg-3">
@@ -1183,11 +1183,45 @@
             </template>
           </div>
 
+          <!-- Clients bloqués dans le temps : CrowdSec et listes communautaires -->
+          <div class="card mb-3">
+            <div class="card-body">
+              <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                <h3 class="card-title m-0 me-auto"><i class="ti ti-chart-bar me-2 text-secondary"></i><span x-text="csBlocked?.unit === 'day' ? 'Clients bloqués par jour' : 'Clients bloqués par heure'"></span></h3>
+                <div class="btn-group" role="group" aria-label="Période">
+                  <template x-for="r in [['24h', '24 h'], ['7d', '7 jours'], ['30d', '30 jours']]" :key="r[0]">
+                    <button type="button" class="btn btn-sm" :class="csRange === r[0] &amp;&amp; 'btn-accent'" @click="setCsRange(r[0])" x-text="r[1]"></button>
+                  </template>
+                </div>
+              </div>
+              <div class="d-flex flex-wrap align-items-center gap-3 mb-2 small">
+                <span class="text-secondary" x-show="csBlocked" x-text="csBlocked ? `${plural(csBlocked.totals.clients, 'client bloqué', 'clients bloqués')} sur la période` : ''"></span>
+                <template x-for="c in csClasses" :key="c.key">
+                  <span class="cs-legend"><i :style="`background:${c.color}`"></i><span x-text="c.label"></span> <b x-text="csBlocked ? fmtNum(csBlocked.totals[c.key].clients) : '—'"></b></span>
+                </template>
+              </div>
+              <div class="stats-chart" x-init="watchCsChartWidth($el)" @pointermove="csChartPointer($event)" @pointerdown="csChartPointer($event)" @pointerleave="$event.pointerType === 'mouse' &amp;&amp; (csHover = null)" @click.outside="csHover = null">
+                <div x-show="csBlocked" x-html="csBlocked ? csChartSvg() : ''"></div>
+                <template x-if="!csBlocked"><div class="placeholder-glow"><span class="placeholder col-12" style="height:220px"></span></div></template>
+                <div class="chart-tooltip" :style="barTooltipStyle(csHover === null ? null : csChart(), csHover)">
+                  <template x-if="csHover !== null &amp;&amp; csBlocked?.series[csHover]">
+                    <div>
+                      <div class="fw-medium mb-1" x-text="bucketLabel(csBlocked.series[csHover].t, true, csBlocked.unit)"></div>
+                      <template x-for="c in csClasses" :key="c.key"><div class="tt-row"><span><i :style="`background:${c.color}`"></i><span x-text="c.label"></span></span><b x-text="fmtNum(csBlocked.series[csHover][c.key])"></b></div></template>
+                    </div>
+                  </template>
+                </div>
+                <div class="chart-empty" x-show="csBlocked &amp;&amp; !csBlocked.totals.clients"><i class="ti ti-shield-check fs-1 d-block mb-1"></i>Aucun client bloqué sur cette période.</div>
+              </div>
+              <div class="text-secondary small mt-1">Un client compte une fois par tranche dès qu'une de ses requêtes a été refusée (d'après les journaux nginx).</div>
+            </div>
+          </div>
+
           <!-- Carte des pays des clients bloqués -->
           <div class="row row-cards mt-0">
             <div class="col-lg-7">
               <div class="card h-100">
-                <div class="card-header"><h3 class="card-title"><i class="ti ti-world me-2 text-secondary"></i>Pays des clients bloqués <span class="text-secondary fw-normal small ms-1">30 jours</span></h3></div>
+                <div class="card-header"><h3 class="card-title"><i class="ti ti-world me-2 text-secondary"></i>Pays des clients bloqués <span class="text-secondary fw-normal small ms-1">CrowdSec et listes, 30 jours</span></h3></div>
                 <div class="card-body">
                   <div class="map-wrap">
                     <div class="stats-map" x-ref="csmap" x-html="worldSvg()" x-init="initMapZoom('cs', $el)" x-effect="cs; world; csCountry; mapHover; mapViews; $nextTick(() => paintMap('cs', $refs.csmap))" @pointermove="mapPointer('cs', $event)" @pointerleave="$event.pointerType === 'mouse' &amp;&amp; (mapHover = null)" @click="mapClick('cs', $event)"></div>
@@ -1199,13 +1233,17 @@
                     <div class="chart-tooltip" :style="mapTooltipStyle('cs')" x-show="mapHover?.key === 'cs'">
                       <div class="fw-medium" x-text="mapHover ? countryName(mapHover.cc) : ''"></div>
                       <div class="tt-row"><span>Clients bloqués</span><b x-text="fmtNum(mapHover?.count)"></b></div>
+                      <div class="tt-row" x-show="mapHover?.crowdsec"><span><i style="background:#dc3c3d"></i>CrowdSec</span><b x-text="fmtNum(mapHover?.crowdsec)"></b></div>
+                      <div class="tt-row" x-show="mapHover?.lists"><span><i style="background:#ae3ec9"></i>Listes communautaires</span><b x-text="fmtNum(mapHover?.lists)"></b></div>
                       <div class="tt-row text-secondary"><span>Cliquer pour filtrer la liste</span></div>
                     </div>
                   </div>
                   <template x-if="!world"><div class="placeholder-glow"><span class="placeholder col-12" style="height:240px"></span></div></template>
                   <div class="map-legend" x-show="world &amp;&amp; mapData('cs').length">
-                    <span class="text-secondary">Clients</span>
-                    <template x-for="b in mapScale('cs').bins" :key="b.k"><span class="map-legend-item"><i :class="`q${b.k}`"></i><span x-text="b.lo === b.hi ? fmtNum(b.hi) : `${fmtNum(b.lo)}–${fmtNum(b.hi)}`"></span></span></template>
+                    <span class="map-legend-item"><i style="background:var(--map-q2)"></i>CrowdSec</span>
+                    <span class="map-legend-item"><i style="background:var(--map-p2)"></i>Listes communautaires</span>
+                    <span class="map-legend-item"><i style="background:color-mix(in oklab, var(--map-p2) 50%, var(--map-q2))"></i>Les deux</span>
+                    <span class="text-secondary">Couleur plus intense : plus de clients</span>
                   </div>
                   <div class="text-secondary small mt-2" x-show="cs &amp;&amp; !cs.stats.countries.length">Aucun client bloqué ces 30 derniers jours.</div>
                 </div>
@@ -1220,7 +1258,7 @@
                       <div class="stats-row-main"><span class="cc-badge" x-text="it.cc === '??' ? '?' : it.cc"></span><div class="min-w-0"><div class="text-truncate fw-medium" x-text="countryName(it.cc)"></div></div></div>
                       <div class="meter d-none d-sm-block"><span :style="`width:${Math.max(2, it.count / cs.stats.countries[0].count * 100)}%`"></span></div>
                       <span class="stats-num" x-text="fmtNum(it.count)"></span>
-                      <span class="stats-pct" x-text="pct(it.count, cs.stats.bannedIps30d)"></span>
+                      <span class="stats-pct" x-text="pct(it.count, cs.stats.blockedIps30d || cs.stats.bannedIps30d)"></span>
                     </div>
                   </template>
                   <div class="list-group-item text-secondary text-center py-3" x-show="cs &amp;&amp; !cs.stats.countries.length">Aucune donnée</div>

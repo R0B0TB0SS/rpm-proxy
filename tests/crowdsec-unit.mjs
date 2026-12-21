@@ -65,5 +65,23 @@ r = null; for (let i = 0; i < 6; i++) r = r || cs.processLine(L('203.0.113.86', 
 t('vrai site : /includes/ servi normalement (200) → jamais bloqué', !r);
 t('wp-includes servi normalement : non concerné', !cs.processLine(D('203.0.113.87', '/wp-includes/js/jquery.js', 200), Date.now(), 'proxy-host-1'));
 
+// Listes communautaires dans les statistiques de l'onglet (carte bicolore : clients par source et par pays)
+{
+  const now = new Date().toISOString();
+  const old = new Date(Date.now() - 40 * 86400e3).toISOString();
+  store.data.crowdsec.listHits = [
+    { ip: '198.18.0.1', country: 'DE', listKey: 'x', status: 'listed', createdAt: now, lastAt: now, blocked: 4 },
+    { ip: '198.18.0.1', country: 'DE', listKey: 'y', status: 'listed', createdAt: now, lastAt: now, blocked: 1 }, // même IP, autre liste
+    { ip: '198.18.0.2', country: 'ZZ', listKey: 'x', status: 'listed', createdAt: now, lastAt: now, blocked: 2 },
+    { ip: '198.18.0.3', country: 'DE', listKey: 'x', status: 'listed', createdAt: old, lastAt: old, blocked: 9 }, // > 30 jours
+  ];
+  const s = cs.overview().stats;
+  const de = s.countries.find((c) => c.cc === 'DE');
+  t('listes : clients distincts sur 30 jours (doublons et anciens exclus)', s.listIps30d === 2 && s.listIps24h === 2);
+  t('listes : pays compté une fois par client, avec la part des listes', de && de.lists === 1 && de.count >= 1);
+  t('carte : total = clients CrowdSec + 2 nouveaux clients des listes', s.blockedIps30d === s.bannedIps30d + 2 && s.countries.reduce((n, c) => n + c.count, 0) === s.blockedIps30d);
+  t('pays : champs par source présents', s.countries.every((c) => typeof c.crowdsec === 'number' && typeof c.lists === 'number' && c.count >= Math.max(c.crowdsec, c.lists)));
+}
+
 console.log(fails ? `${fails} échec(s)` : 'Tous les tests unitaires CrowdSec passent');
 process.exit(fails ? 1 : 0);

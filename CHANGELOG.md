@@ -1,5 +1,12 @@
 # Nouveautés de RPM
 
+## 0.7.18
+
+- **Graphique des clients bloqués dans l'onglet CrowdSec** : nombre de clients bloqués par heure (24 h) ou par jour (7 ou 30 jours), en rouge pour CrowdSec et en mauve pour les listes communautaires, avec le total de chacun sur la période.
+- **Listes communautaires dans les statistiques CrowdSec** : les indicateurs « Clients bloqués » et « Requêtes refusées » donnent aussi les chiffres des listes sur 24 h, et la carte et la liste des pays comptent leurs clients. Sur la carte, un pays bloqué par CrowdSec est rouge, par les listes mauve, et par les deux d'un mélange des deux couleurs. Le détail s'affiche au survol.
+- **Bouton du compte dans l'en-tête** : la surbrillance au survol entoure maintenant l'avatar et le nom avec une marge, au lieu de les coller.
+- Les graduations des graphiques sont toujours des nombres entiers.
+
 ## 0.7.17
 
 - **Nouvelle numérotation des versions** : la 0.7.17 regroupe toutes les nouveautés des 0.7.16a à 0.7.16g, sans changement de fonctionnement. Désormais, le dernier chiffre augmente pour une nouvelle option, et une lettre (0.7.17a) ne sert plus qu'aux petits correctifs.

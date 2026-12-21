@@ -404,6 +404,41 @@ function compute(ds, filters) {
   };
 }
 
+// Clients bloqués dans le temps, par CrowdSec et par les listes communautaires (onglet CrowdSec).
+// Source : les journaux nginx ([Block crowdsec] / [Block blocklist]), comme les statistiques du tableau de
+// bord. Un client = une adresse IP distincte dont au moins une requête a été refusée dans la tranche.
+export async function blockedClients(range = '24h', { fresh = false } = {}) {
+  if (!RANGES[range]) range = '24h';
+  const ds = await getDataset(range, fresh);
+  const CS = BLOCK_CAUSES.indexOf('crowdsec') + 1;
+  const BL = BLOCK_CAUSES.indexOf('blocklist') + 1;
+  const per = ds.starts.map(() => ({ cs: new Set(), bl: new Set() }));
+  const all = { cs: new Set(), bl: new Set() };
+  const requests = { cs: 0, bl: 0 };
+  const { col } = ds;
+  for (let i = 0; i < col.block.length; i++) {
+    const k = col.block[i] === CS ? 'cs' : col.block[i] === BL ? 'bl' : null;
+    if (!k) continue;
+    requests[k]++;
+    all[k].add(col.ip[i]);
+    const b = per[col.bucket[i]];
+    if (b) b[k].add(col.ip[i]); // tranche -1 : avant le graphique, comptée dans les totaux seulement
+  }
+  const union = new Set([...all.cs, ...all.bl]);
+  return {
+    range,
+    unit: RANGES[range].unit,
+    generatedAt: new Date(ds.now).toISOString(),
+    truncated: ds.truncated,
+    series: ds.starts.map((t, i) => ({ t, crowdsec: per[i].cs.size, blocklist: per[i].bl.size })),
+    totals: {
+      clients: union.size,
+      crowdsec: { clients: all.cs.size, requests: requests.cs },
+      blocklist: { clients: all.bl.size, requests: requests.bl },
+    },
+  };
+}
+
 // Libellé lisible d'un filtre (le nom de domaine pour un hôte, par exemple)
 export const BLOCK_LABELS = { any: 'Toutes les requêtes bloquées', crowdsec: 'CrowdSec', blocklist: 'Liste communautaire', geo: 'Pays bloqué', challenge: 'Défi anti-robots', nginx: "Liste d'accès, WAF ou règle nginx", sensitive: 'Fichier sensible', scanner: "Outil d'attaque", unknown: 'Hôte inconnu (connexion fermée)', ratelimit: 'Trop de requêtes' };
 function filterLabel(f) {

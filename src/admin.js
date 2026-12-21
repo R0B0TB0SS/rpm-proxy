@@ -15,7 +15,7 @@ import { beginLogin, completeLogin, ssoRole, resetOidcClient, testDiscovery, all
 import * as ssoVerify from './ssoverify.js';
 import { page, btn } from './pages.js';
 import { listSources, readLog } from './logs.js';
-import { getStats } from './stats.js';
+import { getStats, blockedClients } from './stats.js';
 import * as blocklists from './blocklists.js';
 import * as live from './live.js';
 import * as geoupdate from './geoupdate.js';
@@ -1017,6 +1017,7 @@ export function buildAdmin() {
   });
 
   // -------------------------------- CrowdSec ---------------------------------
+  app.get('/api/crowdsec/blocked', async (req) => blockedClients(String(req.query.range || '24h'), { fresh: req.query.fresh === '1' }));
   app.get('/api/crowdsec', async (req) => ({ ...crowdsec.overview(), settings: store.settings.crowdsec, myIp: String(req.ip || '').replace(/^::ffff:/, '') }));
   app.put('/api/crowdsec/settings', async (req) => {
     const b = req.body || {};

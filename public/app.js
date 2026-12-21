@@ -1,5 +1,5 @@
 // Interface RPM — mise en page calquée sur Nginx Proxy Manager 2.17 (Tabler), pilotée par Alpine.js
-const VERSION = '0.7.17';
+const VERSION = '0.7.18';
 
 const blank = {
   proxy: () => ({ domains: [], forwardScheme: 'http', forwardHost: '', forwardPort: 80, certificateId: '', accessListId: '', sslForced: false, http2: false, hsts: false, hstsSubdomains: false, websockets: false, blockExploits: false, cachingEnabled: false, advancedConfig: '', locations: [], enabled: true, geo: { mode: 'off', countries: [] }, forwardAuth: { enabled: false, provider: 'authentik', url: '', excludePaths: [] } }),
@@ -108,6 +108,16 @@ window.rpmApp = () => ({
   csNewList: { name: '', url: '' },
   cs: null, // onglet CrowdSec
   csCountry: '',
+  // Graphique « Clients bloqués » de l'onglet CrowdSec (CrowdSec et listes communautaires)
+  csBlocked: null,
+  csBlocked24: null,
+  csRange: '24h',
+  csChartW: 640,
+  csHover: null,
+  csClasses: [
+    { key: 'crowdsec', label: 'CrowdSec', color: '#dc3c3d' },
+    { key: 'blocklist', label: 'Listes communautaires', color: '#ae3ec9' }, // mauve du badge « Liste communautaire »
+  ],
   csModal: null,
   csHistoryKind: 'all', // historique : all | detections | lists
   linksModal: null,
@@ -340,6 +350,7 @@ window.rpmApp = () => ({
       if (need('crowdsec')) {
         this.cs = await this.api('GET', '/api/crowdsec');
         this.csActiveCount = this.cs.stats.active;
+        this.loadCsBlocked();
         if (!this.world) this.loadWorld();
       }
       if (need('logs')) {
@@ -1187,6 +1198,13 @@ window.rpmApp = () => ({
     });
     return { bins, binOf: (v) => (v <= 0 ? -1 : bins.find((b) => v <= b.hi)?.k ?? 4) };
   },
+  // Couleur d'un pays de la carte CrowdSec : nuance k (0 à 4) de rouge, mêlée de mauve selon la part des listes
+  mapMix(k, share) {
+    const pct = Math.round(Math.min(1, Math.max(0, share)) * 100);
+    if (pct <= 0) return `var(--map-q${k})`;
+    if (pct >= 100) return `var(--map-p${k})`;
+    return `color-mix(in oklab, var(--map-p${k}) ${pct}%, var(--map-q${k}))`;
+  },
   worldSvg() {
     const w = this.world;
     if (!w) return '';
@@ -1203,10 +1221,15 @@ window.rpmApp = () => ({
     const scale = this.mapScale(key);
     const selected = new Set(key === 'cs' ? (this.csCountry ? [this.csCountry] : []) : this.statsFilters.filter((f) => f.field === 'country' && f.op === 'eq').map((f) => f.value));
     const hover = this.mapHover?.key === key ? this.mapHover.cc : null;
+    // Carte CrowdSec bicolore : rouge pour CrowdSec, mauve pour les listes communautaires, mélange des deux
+    // selon la part de chacune quand un pays a les deux. L'intensité suit toujours le nombre de clients.
+    const mix = key === 'cs' ? new Map(this.mapData('cs').map((c) => [c.cc, (c.lists || 0) / Math.max(1, (c.crowdsec || 0) + (c.lists || 0))])) : null;
     for (const p of el.querySelectorAll('path.country')) {
       const cc = p.dataset.cc;
       const k = scale.binOf(counts.get(cc) || 0);
       p.setAttribute('class', `country${k >= 0 ? ` q${k}` : ''}${selected.has(cc) ? ' selected' : ''}${hover === cc ? ' hover' : ''}`);
+      const share = mix && k >= 0 ? mix.get(cc) : null;
+      p.style.fill = share == null ? '' : this.mapMix(k, share);
     }
     this.applyMapView(key, el);
   },
@@ -1325,7 +1348,7 @@ window.rpmApp = () => ({
     const box = e.currentTarget.getBoundingClientRect();
     const cc = p.dataset.cc;
     const c = this.mapData(key).find((x) => x.cc === cc);
-    this.mapHover = { key, cc, count: c?.count || 0, x: e.clientX - box.left, y: e.clientY - box.top, w: box.width };
+    this.mapHover = { key, cc, count: c?.count || 0, crowdsec: c?.crowdsec || 0, lists: c?.lists || 0, x: e.clientX - box.left, y: e.clientY - box.top, w: box.width };
   },
   mapClick(key, e) {
     if (typeof key !== 'string') [key, e] = ['dash', key];
@@ -1349,6 +1372,41 @@ window.rpmApp = () => ({
   csAlerts() {
     const k = this.csHistoryKind;
     return (this.cs?.alerts || []).filter((a) => (!this.csCountry || (a.country || '??') === this.csCountry) && (k === 'all' || (k === 'lists') === (a.status === 'listed')));
+  },
+  // Clients bloqués dans le temps (journaux nginx). Les indicateurs gardent toujours la fenêtre de 24 h.
+  async loadCsBlocked(fresh = false) {
+    const q = fresh ? '&fresh=1' : '';
+    try {
+      const [r, d] = await Promise.all([
+        this.api('GET', `/api/crowdsec/blocked?range=${this.csRange}${q}`),
+        this.csRange === '24h' ? null : this.api('GET', `/api/crowdsec/blocked?range=24h${q}`),
+      ]);
+      this.csBlocked = r;
+      this.csBlocked24 = d || r;
+    } catch {
+      /* graphique indisponible : le reste de l'onglet fonctionne */
+    }
+  },
+  setCsRange(r) {
+    if (this.csRange === r) return;
+    this.csRange = r;
+    this.csHover = null;
+    this.loadCsBlocked();
+  },
+  csChart() {
+    return this.barGeom(this.csBlocked?.series || [], this.csClasses, this.csChartW, this.csBlocked?.unit);
+  },
+  csChartSvg() {
+    const b = this.csBlocked;
+    return this.barSvg(this.csChart(), this.csHover, `Clients bloqués ${b.unit === 'hour' ? 'par heure' : 'par jour'}, ${this.fmtNum(b.totals.clients)} au total`);
+  },
+  csChartPointer(e) {
+    if (this.csBlocked) this.csHover = this.barIndex(this.csChart(), e);
+  },
+  watchCsChartWidth(el) {
+    const set = () => (this.csChartW = Math.round(el.clientWidth) || 640);
+    set();
+    new ResizeObserver(set).observe(el);
   },
   csTopScenario() {
     const sc = this.cs?.stats.scenarios || {};
@@ -1595,9 +1653,9 @@ window.rpmApp = () => ({
     { key: 's4', label: '4xx Erreur client', color: '#fbb315' },
     { key: 's5', label: '5xx Erreur serveur', color: '#dc3c3d' },
   ],
-  bucketLabel(t, long = false) {
+  bucketLabel(t, long = false, unit = this.stats?.unit) {
     const d = new Date(t);
-    if (this.stats?.unit === 'hour') {
+    if (unit === 'hour') {
       const h = d.getHours();
       return long ? `${d.toLocaleDateString(LOCALE(), { weekday: 'short', day: 'numeric', month: 'short' })}, ${h} h – ${(h + 1) % 24} h` : `${h} h`;
     }
@@ -1608,17 +1666,21 @@ window.rpmApp = () => ({
   },
   // Géométrie du graphique en colonnes empilées (SVG dessiné à la largeur réelle du conteneur)
   chart() {
-    const series = this.stats?.series || [];
-    const W = Math.max(280, this.chartW);
+    return this.barGeom(this.stats?.series || [], this.statusClasses, this.chartW, this.stats?.unit);
+  },
+  // Colonnes empilées : séries [{ t, <clé>: n }], classes [{ key, color }] dans l'ordre d'empilement
+  barGeom(series, classes, width, unit) {
+    const total = (b) => classes.reduce((n, c) => n + (b[c.key] || 0), 0);
+    const W = Math.max(280, width);
     const H = 220;
     const pad = { l: 44, r: 8, t: 12, b: 26 };
     const pw = W - pad.l - pad.r;
     const ph = H - pad.t - pad.b;
-    const max = Math.max(1, ...series.map((b) => this.bucketTotal(b)));
+    const max = Math.max(1, ...series.map(total));
     // Graduations « rondes »
     const raw = max / 4;
     const mag = 10 ** Math.floor(Math.log10(raw));
-    const step = Math.max(1, [1, 2, 2.5, 5, 10].map((k) => k * mag).find((k) => k >= raw) || raw); // des requêtes : graduations entières
+    const step = Math.max(1, [1, 2, 2.5, 5, 10].map((k) => k * mag).filter(Number.isInteger).find((k) => k >= raw) || Math.ceil(raw)); // des requêtes ou des clients : graduations entières
     const top = Math.max(step, Math.ceil(max / step) * step);
     const ticks = [];
     for (let v = 0; v <= top + 1e-9; v += step) ticks.push({ v, y: pad.t + ph - (v / top) * ph, label: v >= 10000 ? `${(v / 1000).toLocaleString(LOCALE())} k` : v.toLocaleString(LOCALE()) });
@@ -1631,7 +1693,7 @@ window.rpmApp = () => ({
       const x = pad.l + i * slot + (slot - bw) / 2;
       let y = pad.t + ph;
       const segs = [];
-      const present = this.statusClasses.filter((c) => b[c.key] > 0);
+      const present = classes.filter((c) => b[c.key] > 0);
       present.forEach((c, k) => {
         const h = (b[c.key] / top) * ph;
         const last = k === present.length - 1;
@@ -1640,18 +1702,20 @@ window.rpmApp = () => ({
         const yy = last ? y : y + gap;
         segs.push({ key: c.key, color: c.color, d: last ? this.roundTop(x, yy, bw, hh, Math.min(4, bw / 2, hh)) : `M${x},${yy}h${bw}v${hh}h${-bw}z` });
       });
-      return { i, x, bw, slotX: pad.l + i * slot, slot, segs, label: i % every === (n - 1) % every ? this.bucketLabel(b.t) : '', cx: x + bw / 2 };
+      return { i, x, bw, slotX: pad.l + i * slot, slot, segs, label: i % every === (n - 1) % every ? this.bucketLabel(b.t, false, unit) : '', cx: x + bw / 2 };
     });
     return { W, H, pad, ticks, bars, baseY: pad.t + ph };
   },
   chartSvg() {
-    const c = this.chart();
     const st = this.stats;
+    return this.barSvg(this.chart(), this.chartHover, `Requêtes ${st.unit === 'hour' ? 'par heure' : 'par jour'}, ${this.fmtNum(st.totals.requests)} au total`);
+  },
+  barSvg(c, hover, aria) {
     const esc = (x) => String(x).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
-    const out = [`<svg width="${c.W}" height="${c.H}" viewBox="0 0 ${c.W} ${c.H}" role="img" aria-label="${esc(`Requêtes ${st.unit === 'hour' ? 'par heure' : 'par jour'}, ${this.fmtNum(st.totals.requests)} au total`)}">`];
+    const out = [`<svg width="${c.W}" height="${c.H}" viewBox="0 0 ${c.W} ${c.H}" role="img" aria-label="${esc(aria)}">`];
     for (const t of c.ticks) out.push(`<line class="grid" x1="${c.pad.l}" x2="${c.W - c.pad.r}" y1="${t.y}" y2="${t.y}"/><text class="axis" x="${c.pad.l - 8}" y="${t.y + 4}" text-anchor="end">${esc(t.label)}</text>`);
     for (const b of c.bars) {
-      out.push(`<g${this.chartHover !== null && this.chartHover !== b.i ? ' class="dim"' : ''}>`);
+      out.push(`<g${hover !== null && hover !== b.i ? ' class="dim"' : ''}>`);
       for (const sg of b.segs) out.push(`<path d="${sg.d}" fill="${sg.color}"/>`);
       if (b.label) out.push(`<text class="axis" x="${b.cx}" y="${c.H - 8}" text-anchor="middle">${esc(b.label)}</text>`);
       out.push('</g>');
@@ -1661,11 +1725,13 @@ window.rpmApp = () => ({
   },
   chartPointer(e) {
     if (!this.stats) return;
-    const c = this.chart();
+    this.chartHover = this.barIndex(this.chart(), e);
+  },
+  barIndex(c, e) {
     const x = e.clientX - e.currentTarget.getBoundingClientRect().left;
     const slot = (c.W - c.pad.l - c.pad.r) / (c.bars.length || 1);
     const i = Math.floor((x - c.pad.l) / slot);
-    this.chartHover = i >= 0 && i < c.bars.length ? i : null;
+    return i >= 0 && i < c.bars.length ? i : null;
   },
   roundTop(x, y, w, h, r) {
     return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}z`;
@@ -1676,9 +1742,11 @@ window.rpmApp = () => ({
     new ResizeObserver(set).observe(el);
   },
   tooltipStyle() {
-    if (this.chartHover === null) return 'display:none';
-    const c = this.chart();
-    const b = c.bars[this.chartHover];
+    return this.barTooltipStyle(this.chartHover === null ? null : this.chart(), this.chartHover);
+  },
+  barTooltipStyle(c, hover) {
+    if (hover === null || !c) return 'display:none';
+    const b = c.bars[hover];
     if (!b) return 'display:none';
     // À côté de la colonne survolée (jamais par-dessus) : à droite, ou à gauche près du bord
     const w = 200;

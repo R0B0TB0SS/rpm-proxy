@@ -542,14 +542,34 @@ export function overview() {
   const d = data();
   const since30 = now - 30 * 86400e3;
   const recent = d.alerts.filter((a) => Date.parse(a.createdAt) >= since30 && a.status !== 'simulation');
-  const byCountry = new Map();
+  // Par pays : clients distincts au total, et par source (CrowdSec, listes communautaires) pour la carte bicolore
+  const byCountry = new Map(); // cc -> { count, crowdsec, lists }
+  const bump = (cc, field) => {
+    let c = byCountry.get(cc);
+    if (!c) byCountry.set(cc, (c = { count: 0, crowdsec: 0, lists: 0 }));
+    c[field]++;
+  };
   const seen = new Set();
   for (const a of recent) {
     if (seen.has(a.ip)) continue;
     seen.add(a.ip);
-    const cc = a.country || '??';
-    byCountry.set(cc, (byCountry.get(cc) || 0) + 1);
+    bump(a.country || '??', 'count');
+    bump(a.country || '??', 'crowdsec');
   }
+  const bannedIps30d = seen.size;
+  // Clients refusés par les listes communautaires (30 jours) : ajoutés à la carte et à la liste des pays
+  const listRecent = (d.listHits || []).filter((h) => Date.parse(h.lastAt || h.createdAt) >= since30);
+  const listIps = new Set();
+  for (const h of listRecent) {
+    if (listIps.has(h.ip)) continue;
+    listIps.add(h.ip);
+    bump(h.country || '??', 'lists');
+    if (seen.has(h.ip)) continue;
+    seen.add(h.ip);
+    bump(h.country || '??', 'count');
+  }
+  const day = now - 86400e3;
+  const list24 = (d.listHits || []).filter((h) => Date.parse(h.lastAt || h.createdAt) >= day);
   const byScenario = {};
   for (const a of recent) byScenario[a.scenario] = (byScenario[a.scenario] || 0) + 1;
   const active = d.decisions.filter((x) => x.expiresAt > now);
@@ -559,8 +579,11 @@ export function overview() {
       active: active.length,
       alerts24h: d.alerts.filter((a) => Date.parse(a.createdAt) >= now - 86400e3).length,
       blockedRequests: active.reduce((n, x) => n + (x.blocked || 0), 0),
-      bannedIps30d: seen.size,
-      countries: [...byCountry.entries()].sort((a, b) => b[1] - a[1]).map(([cc, count]) => ({ cc, count })),
+      bannedIps30d,
+      blockedIps30d: seen.size, // CrowdSec et listes communautaires
+      listIps30d: listIps.size,
+      listIps24h: new Set(list24.map((h) => h.ip)).size,
+      countries: [...byCountry.entries()].sort((a, b) => b[1].count - a[1].count).map(([cc, c]) => ({ cc, ...c })),
       scenarios: byScenario,
     },
     decisions: active.map((x) => ({ ...x, expiresAt: new Date(x.expiresAt).toISOString() })),
