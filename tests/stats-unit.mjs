@@ -136,6 +136,26 @@ await check('suggestions : tous les hôtes configurés, pas seulement les plus a
     assert.equal(r.unit, 'day');
     assert.equal(r.totals.crowdsec.clients, 2);
   });
+  await check('clients bloqués : un client banni par CrowdSec compte même sans requête refusée', async () => {
+    const at = new Date(t1 + 5000).toISOString();
+    store.data.crowdsec = {
+      decisions: [],
+      alerts: [
+        { ip: '203.0.113.50', createdAt: at, status: 'banned' }, // scanner parti juste après le bannissement
+        { ip: '198.51.100.1', createdAt: at, status: 'banned' }, // déjà compté par ses requêtes refusées
+        { ip: '203.0.113.51', createdAt: at, status: 'simulation' }, // simulation : jamais bloqué
+        { ip: '203.0.113.52', createdAt: new Date(now - 3 * 86400e3).toISOString(), status: 'banned' }, // hors période
+      ],
+      listHits: [{ ip: '203.0.113.60', createdAt: at, lastAt: at, status: 'listed' }],
+    };
+    const r = await stats.blockedClients('24h', { fresh: true });
+    assert.deepEqual(r.totals.crowdsec, { clients: 2, requests: 2 });
+    assert.equal(r.totals.blocklist.clients, 3);
+    assert.equal(r.totals.clients, 5);
+    const b = r.series.find((x) => x.crowdsec);
+    assert.deepEqual([b.crowdsec, b.blocklist], [2, 3], 'bannissement dans la même tranche que les refus, sans doublon');
+    store.data.crowdsec = { decisions: [], alerts: [], listHits: [] };
+  });
   await check('clients bloqués : période inconnue → 24 h', async () => {
     const r = await stats.blockedClients('1an');
     assert.equal(r.range, '24h');

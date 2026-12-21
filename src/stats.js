@@ -416,14 +416,34 @@ export async function blockedClients(range = '24h', { fresh = false } = {}) {
   const all = { cs: new Set(), bl: new Set() };
   const requests = { cs: 0, bl: 0 };
   const { col } = ds;
+  // Adresses en clair (et non en index) : les bannissements ci-dessous s'ajoutent sans doublon
   for (let i = 0; i < col.block.length; i++) {
     const k = col.block[i] === CS ? 'cs' : col.block[i] === BL ? 'bl' : null;
     if (!k) continue;
     requests[k]++;
-    all[k].add(col.ip[i]);
+    const ip = ds.ips[col.ip[i]];
+    all[k].add(ip);
     const b = per[col.bucket[i]];
-    if (b) b[k].add(col.ip[i]); // tranche -1 : avant le graphique, comptée dans les totaux seulement
+    if (b) b[k].add(ip); // tranche -1 : avant le graphique, comptée dans les totaux seulement
   }
+  // Un client banni par CrowdSec compte aussi dans la tranche de son bannissement, même s'il n'est
+  // jamais revenu (aucune requête refusée dans les journaux : cas fréquent des outils de scan).
+  // Idem pour la première requête refusée d'une liste communautaire (journaux tournés ou tronqués).
+  const bucketOf = (t) => {
+    if (!(t >= ds.since) || t > Date.now()) return null; // données en cache jusqu'à 60 s : bannissements récents compris
+    let k = -1;
+    for (let i = 0; i < ds.starts.length && ds.starts[i] <= t; i++) k = i;
+    return k;
+  };
+  const addEvent = (k, ip, when) => {
+    const i = bucketOf(Date.parse(when));
+    if (i === null || !ip) return;
+    all[k].add(ip);
+    if (per[i]) per[i][k].add(ip);
+  };
+  const cs = store.data.crowdsec || {};
+  for (const a of cs.alerts || []) if (a.status !== 'simulation') addEvent('cs', a.ip, a.createdAt);
+  for (const h of cs.listHits || []) addEvent('bl', h.ip, h.createdAt);
   const union = new Set([...all.cs, ...all.bl]);
   return {
     range,

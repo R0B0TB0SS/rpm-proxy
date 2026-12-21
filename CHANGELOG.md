@@ -2,6 +2,7 @@
 
 ## 0.7.18b
 
+- Graphique des clients bloqués de l'onglet CrowdSec : un client banni par CrowdSec compte maintenant dans la tranche de son bannissement, même s'il n'est jamais revenu. Avant, seuls les clients dont une requête avait été refusée ensuite apparaissaient, et la plupart des outils de scan, qui s'arrêtent dès le bannissement, manquaient.
 - Mise à jour depuis GitHub : quand l'API GitHub refuse pour cause de limite de requêtes (60 par heure et par adresse sans jeton, partagées par toutes les machines derrière la même adresse publique), RPM lit la dernière version, ses nouveautés et l'archive sur les pages publiques du dépôt. Le message « Limite de requêtes GitHub atteinte : ajoutez un jeton » n'apparaît plus pour un dépôt public. L'archive reste refusée si sa signature n'est pas valide.
 
 ## 0.7.18a
