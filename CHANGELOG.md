@@ -1,5 +1,9 @@
 # Nouveautés de RPM
 
+## 0.7.17
+
+- **Nouvelle numérotation des versions** : la 0.7.17 regroupe toutes les nouveautés des 0.7.16a à 0.7.16g, sans changement de fonctionnement. Désormais, le dernier chiffre augmente pour une nouvelle option, et une lettre (0.7.17a) ne sert plus qu'aux petits correctifs.
+
 ## 0.7.16g
 
 - **Filtre « Hôte » des statistiques corrigé** : un domaine tapé à la main dans le filtre (par exemple un hôte qui ne fait pas partie des 10 plus actifs) affichait « Aucune requête » alors que le direct montrait du trafic. Le domaine est maintenant reconnu, et les suggestions proposent tous vos hôtes, pas seulement les plus actifs.
