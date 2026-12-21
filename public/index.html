@@ -1188,10 +1188,11 @@
             <div class="card-body">
               <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
                 <h3 class="card-title m-0 me-auto"><i class="ti ti-chart-bar me-2 text-secondary"></i><span x-text="csBlocked?.unit === 'day' ? 'Clients bloqués par jour' : 'Clients bloqués par heure'"></span></h3>
-                <div class="btn-group" role="group" aria-label="Période">
-                  <template x-for="r in [['24h', '24 h'], ['7d', '7 jours'], ['30d', '30 jours']]" :key="r[0]">
-                    <button type="button" class="btn btn-sm" :class="csRange === r[0] &amp;&amp; 'btn-accent'" @click="setCsRange(r[0])" x-text="r[1]"></button>
-                  </template>
+                <!-- Boutons écrits un à un (pas de <template> dans le groupe : il fausse les coins arrondis du premier bouton) -->
+                <div class="btn-group stats-range" role="group" aria-label="Période">
+                  <button type="button" class="btn btn-sm" :class="csRange === '24h' &amp;&amp; 'active'" :aria-pressed="csRange === '24h'" @click="setCsRange('24h')">24 h</button>
+                  <button type="button" class="btn btn-sm" :class="csRange === '7d' &amp;&amp; 'active'" :aria-pressed="csRange === '7d'" @click="setCsRange('7d')">7 jours</button>
+                  <button type="button" class="btn btn-sm" :class="csRange === '30d' &amp;&amp; 'active'" :aria-pressed="csRange === '30d'" @click="setCsRange('30d')">30 jours</button>
                 </div>
               </div>
               <div class="d-flex flex-wrap align-items-center gap-3 mb-2 small">

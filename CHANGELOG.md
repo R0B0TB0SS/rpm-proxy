@@ -1,5 +1,9 @@
 # Nouveautés de RPM
 
+## 0.7.18a
+
+- Onglet CrowdSec : les boutons de période (24 h, 7 jours, 30 jours) du graphique des clients bloqués ont maintenant les mêmes coins arrondis et la même couleur de bouton actif que ceux du tableau de bord.
+
 ## 0.7.18
 
 - **Graphique des clients bloqués dans l'onglet CrowdSec** : nombre de clients bloqués par heure (24 h) ou par jour (7 ou 30 jours), en rouge pour CrowdSec et en mauve pour les listes communautaires, avec le total de chacun sur la période.

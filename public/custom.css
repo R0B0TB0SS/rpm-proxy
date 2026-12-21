@@ -510,8 +510,8 @@ html[data-bs-theme="light"] .tok-brace { color: #e0371b; }
 .stat-value { font-size: 1.6rem; font-weight: 600; line-height: 1.2; margin-top: .3rem; font-variant-numeric: tabular-nums; color: var(--rpm-text); }
 .stat-sub { color: var(--rpm-muted); font-size: .75rem; margin-top: .15rem; }
 .stats-range .btn, .stats-card .btn-group .btn { border-color: var(--rpm-border); background: transparent; color: var(--rpm-muted); }
-.stats-card .btn-group > .btn.active, .stats-card .btn-group > .btn.active:hover { background: var(--rpm-gradient) !important; border-color: transparent !important; color: #fff !important; }
-.stats-card .btn-group > .btn:not(.active):hover { color: var(--rpm-text); background: var(--rpm-hover); }
+.stats-card .btn-group > .btn.active, .stats-card .btn-group > .btn.active:hover, .stats-range > .btn.active, .stats-range > .btn.active:hover { background: var(--rpm-gradient) !important; border-color: transparent !important; color: #fff !important; }
+.stats-card .btn-group > .btn:not(.active):hover, .stats-range > .btn:not(.active):hover { color: var(--rpm-text); background: var(--rpm-hover); }
 .ti.spin { display: inline-block; animation: rpm-spin .8s linear infinite; }
 .stats-legend { display: flex; flex-wrap: wrap; gap: .25rem .9rem; font-size: .78rem; color: var(--rpm-muted); }
 .stats-legend > span { display: inline-flex; align-items: center; gap: .35rem; }
