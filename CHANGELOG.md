@@ -1,5 +1,9 @@
 # Nouveautés de RPM
 
+## 0.7.16f
+
+- **Exception au « Forcer SSL » pour les proxys en amont** : dans Paramètres → Réseau et diagnostic, choisissez les plages d'adresses dont les connexions ne sont jamais renvoyées vers HTTPS. Préréglages Cloudflare, Fastly et réseau local (tunnel Cloudflare, Tailscale, proxy local), plus vos propres plages. Cela évite la boucle de redirection quand un proxy joint RPM en HTTP, par exemple Cloudflare en mode « Flexible ». RPM se fie à l'adresse de la connexion, jamais à l'en-tête X-Forwarded-For, qui se falsifie.
+
 ## 0.7.16e
 
 - **Menus qui ne sont plus coupés** : le menu « Ajouter certificat » (et tout menu ouvert dans une carte courte) s'affiche en entier au lieu d'être tronqué par le bord de la carte.

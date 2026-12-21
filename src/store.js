@@ -18,6 +18,8 @@ export const defaultSettings = () => ({
   adminSessionHours: 12,
   gravatar: true, // photos de profil Gravatar (empreinte de l'e-mail envoyée à gravatar.com)
   trustedProxies: [], // proxys en amont (Cloudflare, routeur…) qui terminent le HTTPS avant RPM
+  // Connexions jamais renvoyées vers HTTPS par « Forcer SSL » (proxy qui joint RPM en HTTP) : src/sslbypass.js
+  sslBypass: { presets: [], ranges: [] },
   // Blocage par pays appliqué à tous les hôtes (un hôte peut s'en exclure dans son onglet « Sécurité »)
   geoBlock: { mode: 'off', countries: [], panel: false }, // mode : off | allow | deny
   // Défi anti-robots appliqué à tous les hôtes proxy (un hôte peut s'en exclure ou avoir sa propre règle)

@@ -14,6 +14,7 @@ import { bannedList, SENSITIVE, SCANNERS } from './crowdsec.js';
 import { allEntries as blocklistEntries } from './blocklists.js';
 import { rangesForCountries, LAN_V4_RANGES, LAN_V6_CIDRS } from './geoip.js';
 import { certFiles } from './certs.js';
+import { rangesOf as sslBypassRanges } from './sslbypass.js';
 import { helperEnabled, helperCall } from './privileged.js';
 import { checkFiles, defaultRoots } from './nginxguard.js';
 import { edgeConf, edgeServerParts, guardedDeny, guestVar, anyChallenge, challengeCountries } from './edge.js';
@@ -162,8 +163,11 @@ function globalConf() {
   lines.push('geo $realip_remote_addr $rpm_trusted_upstream {', '    default 0;', ...trusted.map((c) => `    ${c} 1;`), '}');
   lines.push('map "$rpm_trusted_upstream:$http_x_forwarded_proto" $rpm_forwarded_proto {', '    default $scheme;', '    "~^1:(?<rpm_xfp>https?)$" $rpm_xfp;', '}');
   lines.push('map "$rpm_trusted_upstream:$http_x_forwarded_port" $rpm_forwarded_port {', '    default $server_port;', '    "~^1:(?<rpm_xfport>[0-9]+)$" $rpm_xfport;', '}');
-  // Redirection HTTPS forcée, sauf pour les challenges Let's Encrypt
-  lines.push('map "$rpm_forwarded_proto:$uri" $rpm_need_https {', '    default 0;', '    "~^http:(?!/\\.well-known/acme-challenge/)" 1;', '}');
+  // Redirection HTTPS forcée, sauf pour les challenges Let's Encrypt et les connexions venant des plages
+  // exemptées (proxy qui joint RPM en HTTP, ex. Cloudflare « Flexible » : sinon boucle de redirection).
+  // Adresse de la connexion TCP ($realip_remote_addr) : X-Forwarded-For ne peut pas obtenir l'exception.
+  lines.push('geo $realip_remote_addr $rpm_ssl_bypass {', '    default 0;', ...sslBypassRanges(store.settings.sslBypass).map((c) => `    ${c} 1;`), '}');
+  lines.push('map "$rpm_ssl_bypass:$rpm_forwarded_proto:$uri" $rpm_need_https {', '    default 0;', '    "~^0:http:(?!/\\.well-known/acme-challenge/)" 1;', '}');
   if (trusted.length) {
     for (const c of trusted) lines.push(`set_real_ip_from ${c};`);
     for (const [name, value] of [['real_ip_header', 'X-Forwarded-For'], ['real_ip_recursive', 'on']]) {

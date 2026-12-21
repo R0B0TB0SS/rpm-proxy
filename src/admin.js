@@ -37,6 +37,7 @@ import * as hostsurge from './hostsurge.js';
 import * as ct from './ct.js';
 import * as notify from './notify.js';
 import * as expiry from './expiry.js';
+import * as sslbypass from './sslbypass.js';
 
 const ADMIN_COOKIE = 'rpm_admin';
 const STATE_COOKIE = 'rpm_oidc_state';
@@ -1974,7 +1975,7 @@ export function buildAdmin() {
   };
   app.get('/api/settings', async (req) => {
     const ip = String(req.ip || '').replace(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/, '$1');
-    return { ...publicSettings(), currentOrigin: originOf(req), client: { ip, country: geoCountryOf(ip) } };
+    return { ...publicSettings(), currentOrigin: originOf(req), client: { ip, country: geoCountryOf(ip) }, sslBypassPresets: sslbypass.presetsInfo() };
   });
 
   app.put('/api/settings/general', async (req) => {
@@ -2013,6 +2014,7 @@ export function buildAdmin() {
         for (const c of list) if (c === 'all' || !validCidr(c)) throw new v.ValidationError(`Proxy de confiance invalide : ${c} (IP ou plage CIDR)`);
         s.trustedProxies = list;
       }
+      if (b.sslBypass !== undefined) s.sslBypass = sslbypass.parse(b.sslBypass, v.ValidationError);
       if (b.gravatar !== undefined) s.gravatar = v.bool(b.gravatar);
       if (b.adminSessionHours !== undefined) s.adminSessionHours = Math.min(720, Math.max(1, Number(b.adminSessionHours) || 12));
       audit(req, 'paramètres généraux modifiés', '');

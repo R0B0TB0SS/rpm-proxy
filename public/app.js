@@ -1,5 +1,5 @@
 // Interface RPM — mise en page calquée sur Nginx Proxy Manager 2.17 (Tabler), pilotée par Alpine.js
-const VERSION = '0.7.16e';
+const VERSION = '0.7.16f';
 
 const blank = {
   proxy: () => ({ domains: [], forwardScheme: 'http', forwardHost: '', forwardPort: 80, certificateId: '', accessListId: '', sslForced: false, http2: false, hsts: false, hstsSubdomains: false, websockets: false, blockExploits: false, cachingEnabled: false, advancedConfig: '', locations: [], enabled: true, geo: { mode: 'off', countries: [] }, forwardAuth: { enabled: false, provider: 'authentik', url: '', excludePaths: [] } }),
@@ -357,7 +357,7 @@ window.rpmApp = () => ({
         const st = await this.api('GET', '/api/settings');
         const cg = st.challengeGlobal || {};
         st.challengeGlobal = { ...cg, countries: [...(cg.countries || [])], excludePathsText: (cg.excludePaths || []).join('\n') };
-        this.settings = { ...st, trustedProxiesText: lines(st.trustedProxies), geoOverrides: (st.geoOverrides || []).map((o) => ({ ...o, _k: Math.random() })) };
+        this.settings = { ...st, trustedProxiesText: lines(st.trustedProxies), sslBypassText: lines(st.sslBypass?.ranges), sslBypassPresetsSel: [...(st.sslBypass?.presets || [])], geoOverrides: (st.geoOverrides || []).map((o) => ({ ...o, _k: Math.random() })) };
         if (this.settingsTab === 'network') this.loadDiagnostic();
         if (this.settingsTab === 'geodata') this.openGeoData();
         if (this.settingsTab === 'waf') this.loadWaf();
@@ -2462,9 +2462,9 @@ window.rpmApp = () => ({
   async saveGeneral() {
     try {
       const s = this.settings;
-      const r = await this.api('PUT', '/api/settings/general', { letsencryptEmail: s.letsencryptEmail, defaultSite: s.defaultSite, defaultRedirect: s.defaultRedirect, defaultHtml: s.defaultHtml ?? '', defaultHtmlStatus: s.defaultHtmlStatus ?? 200, errorPage: s.errorPage ?? { enabled: false, html: '', codes: [502, 503, 504] }, adminSessionHours: s.adminSessionHours, gravatar: s.gravatar, trustedProxies: s.trustedProxiesText ?? lines(s.trustedProxies) });
+      const r = await this.api('PUT', '/api/settings/general', { letsencryptEmail: s.letsencryptEmail, defaultSite: s.defaultSite, defaultRedirect: s.defaultRedirect, defaultHtml: s.defaultHtml ?? '', defaultHtmlStatus: s.defaultHtmlStatus ?? 200, errorPage: s.errorPage ?? { enabled: false, html: '', codes: [502, 503, 504] }, adminSessionHours: s.adminSessionHours, gravatar: s.gravatar, trustedProxies: s.trustedProxiesText ?? lines(s.trustedProxies), sslBypass: { presets: s.sslBypassPresetsSel ?? s.sslBypass?.presets ?? [], ranges: s.sslBypassText ?? lines(s.sslBypass?.ranges) } });
       await this.refreshAuth();
-      this.settings = { ...r, currentOrigin: s.currentOrigin, trustedProxiesText: lines(r.trustedProxies) };
+      this.settings = { ...r, currentOrigin: s.currentOrigin, client: s.client, sslBypassPresets: s.sslBypassPresets, trustedProxiesText: lines(r.trustedProxies), sslBypassText: lines(r.sslBypass?.ranges), sslBypassPresetsSel: [...(r.sslBypass?.presets || [])] };
       if (this.settingsTab === 'network') setTimeout(() => this.loadDiagnostic(), 600);
       this.toast('Paramètres enregistrés');
     } catch (e) {

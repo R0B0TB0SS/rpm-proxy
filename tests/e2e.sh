@@ -195,6 +195,14 @@ check "déclaré : une requête réellement en HTTP reste redirigée" '[[ $(curl
 check "proxy de confiance invalide refusé" '[[ $(api PUT /api/settings/general "{\"trustedProxies\":\"0.0.0.0/0; deny\"}") == *invalide* ]]'
 api PUT /api/settings/general '{"trustedProxies":""}' > /dev/null
 
+echo "== Exception au « Forcer SSL » (proxy qui joint RPM en HTTP)"
+api PUT /api/settings/general '{"sslBypass":{"presets":["cloudflare"],"ranges":"127.0.0.1/32"}}' > /dev/null
+check "plage exemptée : pas de redirection HTTPS, nginx -t valide (IPv4 + IPv6 Cloudflare)" '{ [[ $(curl -s -o /dev/null -w "%{http_code}" $R http://open.test.lan/p) == 200 ]]; } && grep -q "2606:4700::/32 1;" $NG/global.conf'
+check "exemption : pas de X-Forwarded-Proto https inventé pour le service" '[[ $(curl -s $R http://open.test.lan/p) != *"x-forwarded-proto\":\"https"* ]]'
+check "exception : plage invalide ou 0.0.0.0/0 refusée" '{ [[ $(api PUT /api/settings/general "{\"sslBypass\":{\"ranges\":\"10.0.0.0/8; deny\"}}") == *invalide* ]]; } && { [[ $(api PUT /api/settings/general "{\"sslBypass\":{\"ranges\":\"0.0.0.0/0\"}}") == *Internet* ]]; } && { [[ $(api PUT /api/settings/general "{\"sslBypass\":{\"presets\":[\"x\"]}}") == *inconnu* ]]; }'
+api PUT /api/settings/general '{"sslBypass":{"presets":[],"ranges":""}}' > /dev/null
+check "exception retirée : redirection HTTPS rétablie" '[[ $(curl -s -o /dev/null -w "%{redirect_url}" $R http://open.test.lan/p) == https://open.test.lan/p ]]'
+
 echo "== Listes d'accès"
 AL=$(api POST /api/access-lists '{"name":"Test","satisfyAny":false,"items":[{"username":"marie","password":"MotDePasse-123"}],"clients":[{"directive":"allow","address":"127.0.0.1"}]}')
 ALID=$(echo "$AL" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)

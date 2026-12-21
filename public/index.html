@@ -1557,6 +1557,19 @@
                     <h3 class="card-title">Proxys de confiance en amont</h3>
                     <p class="text-secondary small">Équipements placés <b>avant</b> RPM (Cloudflare, HAProxy…) dont on croit les en-têtes X-Forwarded-*. Indiquez leurs adresses précises : une plage trop large permet à n'importe quel appareil de se faire passer pour un autre client.</p>
                     <textarea class="form-control font-monospace" rows="3" x-model="settings.trustedProxiesText" placeholder="192.168.1.1&#10;173.245.48.0/20"></textarea>
+                    <h3 class="card-title mt-4">Exception au « Forcer SSL »</h3>
+                    <p class="text-secondary small">Les connexions venant de ces plages ne sont pas renvoyées vers HTTPS, même si l'hôte force le SSL. Utile quand un proxy joint RPM en HTTP (Cloudflare en mode « Flexible », tunnel, CDN) : sans exception, la redirection tourne en boucle. RPM se fie à l'adresse de la connexion, jamais à X-Forwarded-For.</p>
+                    <div class="row g-2 mb-2">
+                      <template x-for="p in (settings.sslBypassPresets || [])" :key="p.id">
+                        <div class="col-md-4"><label class="switch-tile"><span><span x-text="p.label"></span> <span class="text-secondary small" x-text="'(' + p.ranges.length + ' plages)'"></span></span><span class="form-check form-check-single form-switch m-0"><input class="form-check-input" type="checkbox" :value="p.id" x-model="settings.sslBypassPresetsSel"></span></label></div>
+                      </template>
+                    </div>
+                    <details class="small mb-2" x-show="(settings.sslBypassPresetsSel || []).length">
+                      <summary class="text-secondary">Plages des préréglages cochés</summary>
+                      <div class="font-monospace text-break mt-1" x-text="(settings.sslBypassPresets || []).filter((p) => (settings.sslBypassPresetsSel || []).includes(p.id)).flatMap((p) => p.ranges).join('  ')"></div>
+                    </details>
+                    <label class="form-label">Autres plages</label>
+                    <textarea class="form-control font-monospace" rows="2" x-model="settings.sslBypassText" placeholder="203.0.113.0/24&#10;2001:db8::/32"></textarea>
                   </div>
                   <div class="card-footer bg-transparent mt-auto"><div class="btn-list justify-content-end"><button class="btn btn-accent" @click="saveGeneral()">Enregistrer</button></div></div>
                 </div>
