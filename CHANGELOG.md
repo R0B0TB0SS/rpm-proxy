@@ -3,6 +3,7 @@
 ## 0.7.17
 
 - **Nouvelle numérotation des versions** : la 0.7.17 regroupe toutes les nouveautés des 0.7.16a à 0.7.16g, sans changement de fonctionnement. Désormais, le dernier chiffre augmente pour une nouvelle option, et une lettre (0.7.17a) ne sert plus qu'aux petits correctifs.
+- **En-tête du tableau « En direct » corrigé** : en faisant défiler les requêtes, les lignes apparaissaient au travers de l'en-tête (Heure, Requête, Code…). Il est maintenant opaque, en thème sombre comme en thème clair.
 
 ## 0.7.16g
 
