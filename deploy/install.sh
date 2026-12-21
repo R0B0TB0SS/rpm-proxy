@@ -218,10 +218,8 @@ else
   sed -i "/^events/i # Streams TCP/UDP gérés par RPM\ninclude $NGX_DIR/stream.con[f];\n" /etc/nginx/nginx.conf
 fi
 mkdir -p /var/log/nginx/rpm /var/cache/nginx/rpm /var/cache/nginx/rpm-hosts
-# 751 et non 750 : les processus de nginx (www-data) doivent traverser le dossier pour rouvrir leurs journaux
-# après l'archivage. Sinon ils écrivent dans l'archive, et CrowdSec ne voit plus les requêtes.
-# Les journaux restent en 640 : illisibles pour les autres utilisateurs.
-chown root:adm /var/log/nginx/rpm && chmod 751 /var/log/nginx/rpm
+# 750, à conserver : nginx crée ses journaux en 644, seul le dossier les protège des autres utilisateurs
+chown root:adm /var/log/nginx/rpm && chmod 750 /var/log/nginx/rpm
 chown www-data:www-data /var/cache/nginx/rpm /var/cache/nginx/rpm-hosts
 # Pare-feu applicatif : réglages ModSecurity de RPM (seulement si ModSecurity et la CRS sont installés)
 if [[ -d /usr/share/modsecurity-crs/rules && -n $(ls /etc/nginx/modules-enabled/ 2>/dev/null | grep -i modsecurity) ]]; then
@@ -281,7 +279,9 @@ cat > /etc/logrotate.d/rpm-proxy <<'EOF'
     create 0640 www-data adm
     sharedscripts
     postrotate
-        [ -s /run/nginx.pid ] && kill -USR1 "$(cat /run/nginx.pid)"
+        # HUP (rechargement) et non USR1 : le dossier est fermé à www-data, donc seul le processus maître (root)
+        # peut rouvrir les journaux. Avec USR1, nginx continuait d'écrire dans l'archive, que CrowdSec ne lit pas.
+        [ ! -s /run/nginx.pid ] || kill -HUP "$(cat /run/nginx.pid)"
     endscript
 }
 # Alertes du pare-feu applicatif : ModSecurity ouvre ce fichier au démarrage de nginx et ne le rouvre jamais

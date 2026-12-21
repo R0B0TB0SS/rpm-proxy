@@ -50,11 +50,12 @@ ok('archivage : journal du pare-feu copié puis vidé, jamais renommé ; les aut
   const other = stanzas.find((s) => s !== waf);
   assert.match(waf.body, /^\s*copytruncate$/m);
   assert.doesNotMatch(waf.body, /^\s*create/m);
-  assert.match(other.body, /USR1/);
+  assert.match(other.body, /kill -HUP/); // USR1 : les processus www-data ne peuvent pas rouvrir les journaux
+  assert.doesNotMatch(other.body, /kill -USR1/);
   assert.doesNotMatch(other.body, /copytruncate/);
 });
-ok('dossier des journaux traversable par nginx (réouverture après l\'archivage), sans être listable', () => {
-  assert.match(script, /chown root:adm \/var\/log\/nginx\/rpm && chmod 751 \/var\/log\/nginx\/rpm\n/);
+ok('dossier des journaux fermé aux autres utilisateurs (nginx crée ses journaux en 644)', () => {
+  assert.match(script, /chown root:adm \/var\/log\/nginx\/rpm && chmod 750 \/var\/log\/nginx\/rpm\n/);
 });
 ok('mise à jour : nginx redémarré seulement si le journal du pare-feu est déjà archivé', () => {
   const from = script.indexOf('if [[ $NGINX_FDS =~');
