@@ -1,5 +1,9 @@
 # Nouveautés de RPM
 
+## 0.7.18b
+
+- Mise à jour depuis GitHub : quand l'API GitHub refuse pour cause de limite de requêtes (60 par heure et par adresse sans jeton, partagées par toutes les machines derrière la même adresse publique), RPM lit la dernière version, ses nouveautés et l'archive sur les pages publiques du dépôt. Le message « Limite de requêtes GitHub atteinte : ajoutez un jeton » n'apparaît plus pour un dépôt public. L'archive reste refusée si sa signature n'est pas valide.
+
 ## 0.7.18a
 
 - Onglet CrowdSec : les boutons de période (24 h, 7 jours, 30 jours) du graphique des clients bloqués ont maintenant les mêmes coins arrondis et la même couleur de bouton actif que ceux du tableau de bord.
