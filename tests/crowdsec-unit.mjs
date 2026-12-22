@@ -65,6 +65,33 @@ r = null; for (let i = 0; i < 6; i++) r = r || cs.processLine(L('203.0.113.86', 
 t('vrai site : /includes/ servi normalement (200) → jamais bloqué', !r);
 t('wp-includes servi normalement : non concerné', !cs.processLine(D('203.0.113.87', '/wp-includes/js/jquery.js', 200), Date.now(), 'proxy-host-1'));
 
+// Réglages CrowdSec par hôte
+{
+  store.data.proxyHosts = [
+    { id: 41, domains: ['off.lan'], enabled: true, crowdsec: { enabled: false } },
+    { id: 42, domains: ['excl.lan'], enabled: true, crowdsec: { enabled: true, excludeIps: ['203.0.113.128/28'], excludePaths: ['/api/'], excludeScenarios: ['sensitive-files'] } },
+    { id: 43, domains: ['std.lan'], enabled: true },
+    { id: 44, domains: ['scan.lan'], enabled: true, crowdsec: { excludeScenarios: ['scanner-ua'] } },
+  ];
+  store.data.redirectionHosts = [{ id: 41, domains: ['redir.lan'], enabled: true, crowdsec: { enabled: false } }];
+  store.data.deadHosts = [];
+  for (const h of store.data.proxyHosts) Object.assign(h, { forwardScheme: 'http', forwardHost: '127.0.0.1', forwardPort: 9000, certificateId: null, accessListId: null, advancedConfig: '', locations: [], redirects: [] });
+  const on = (src, ip, uri, status = 404, ua) => cs.processLine(L(ip, uri, status, ua), Date.now(), src);
+  const SQL = '/x?a=1 union select 1,2';
+  t('hôte désactivé : outil d\'attaque non analysé (proxy et redirection)', !on('proxy-host-41', '198.51.100.60', '/', 200, 'sqlmap/1.7') && !on('redirection-host-41', '198.51.100.60', '/', 200, 'sqlmap/1.7'));
+  t('… mais détecté sur un autre hôte', on('proxy-host-43', '198.51.100.60', '/', 200, 'sqlmap/1.7')?.scenario === 'scanner-ua');
+  t('adresse exclue sur l\'hôte seulement', !on('proxy-host-42', '203.0.113.130', '/', 200, 'sqlmap/1.7') && on('proxy-host-43', '203.0.113.130', '/', 200, 'sqlmap/1.7')?.scenario === 'scanner-ua');
+  t('chemin exclu : non analysé', !on('proxy-host-42', '198.51.100.61', '/api/x', 200, 'sqlmap/1.7'));
+  t('chemin exclu : pas de contournement par « .. », même encodé', on('proxy-host-42', '198.51.100.62', '/api/../x', 200, 'sqlmap/1.7')?.scenario === 'scanner-ua' && on('proxy-host-42', '198.51.100.63', '/api/%2e%2e/x', 200, 'sqlmap/1.7')?.scenario === 'scanner-ua');
+  r = null; for (let i = 0; i < 4; i++) r = r || on('proxy-host-42', '198.51.100.64', '/.env');
+  t('détection exclue : fichiers sensibles ignorés, les autres détections restent', !r && (on('proxy-host-42', '198.51.100.64', SQL, 200), on('proxy-host-42', '198.51.100.64', SQL, 200))?.scenario === 'injection');
+  const nginx = await import('../src/nginx.js');
+  const conf = (id) => nginx.renderProxyHost(store.data.proxyHosts.find((h) => h.id === id));
+  t('nginx : hôte désactivé sans refus CrowdSec, hôte normal avec la règle commune', !/rpm_deny|snippets\/crowdsec/.test(conf(41)) && /set \$rpm_block "";/.test(conf(41)) && /snippets\/crowdsec\.conf/.test(conf(43)));
+  t('nginx : hôte avec exclusions, règle propre', /if \(\$rpm_deny_proxy_host_42\)/.test(conf(42)) && !/snippets\/crowdsec/.test(conf(42)));
+  t('nginx : détection exclue, bouclier levé aussi', /if \(\$rpm_deny_proxy_host_44\)/.test(conf(44)));
+}
+
 // Listes communautaires dans les statistiques de l'onglet (carte bicolore : clients par source et par pays)
 {
   const now = new Date().toISOString();

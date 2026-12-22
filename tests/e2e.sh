@@ -584,12 +584,35 @@ check "bouclier désactivé : requête transmise" '[[ $(from $BE shield.test.lan
 check "chemin autorisé invalide refusé" '[[ $(api PUT /api/crowdsec/settings "{\"shield\":{\"allowPaths\":\"pas un chemin\"}}") == *"chemin autorisé"* ]]'
 api PUT /api/crowdsec/settings '{"shield":{"sensitive":true,"scanners":true,"allowPaths":""}}' >/dev/null
 # Nettoyage : les détections arrivent en différé (lecture des journaux), on débloque jusqu'à ce que tout soit servi
-sleep 4
-for i in $(seq 1 20); do
-  for d in $(api GET /api/crowdsec | node -pe "JSON.parse(require('fs').readFileSync(0)).decisions.filter(d=>['$FR','$BE'].includes(d.ip)).map(d=>d.id).join(' ')"); do api DELETE /api/crowdsec/decisions/$d >/dev/null; done
-  sleep 1
-  [[ $(from $BE shield.test.lan /ok) == 200 && $(from $FR shield.test.lan /ok) == 200 ]] && break
-done
+clearbans() {
+  sleep 4
+  for i in $(seq 1 20); do
+    for d in $(api GET /api/crowdsec | node -pe "JSON.parse(require('fs').readFileSync(0)).decisions.filter(d=>['$FR','$BE'].includes(d.ip)).map(d=>d.id).join(' ')"); do api DELETE /api/crowdsec/decisions/$d >/dev/null; done
+    sleep 1
+    [[ $(from $BE shield.test.lan /ok) == 200 && $(from $FR shield.test.lan /ok) == 200 ]] && break
+  done
+}
+clearbans
+echo "== CrowdSec par hôte"
+CSH='"domains":"cshote.test.lan","forwardHost":"127.0.0.1","forwardPort":9000'
+api POST /api/proxy-hosts "{$CSH}" >/dev/null; CSID=$(hid cshote.test.lan)
+csput() { api PUT /api/proxy-hosts/$CSID "{$CSH,\"crowdsec\":$1}"; }
+check "hôte : protégé par défaut" '[[ $(api GET /api/proxy-hosts/$CSID) == *"\"crowdsec\":{\"enabled\":true"* && $(from $BE cshote.test.lan /.env) == 403 ]]'
+csput '{"enabled":true,"excludePaths":"/api/"}' >/dev/null; waitfrom $BE cshote.test.lan /api/.env 200
+check "chemin exclu : servi, le reste toujours refusé, sans contournement par .." '[[ $(from $BE cshote.test.lan /api/.env) == 200 && $(from $BE cshote.test.lan /.env) == 403 && $(curl -s --path-as-is -o /dev/null -w "%{http_code}" --interface $BE --resolve cshote.test.lan:80:$BE http://cshote.test.lan/api/../.env) == 403 ]]'
+clearbans
+csput '{"enabled":true,"excludeScenarios":["sensitive-files"]}' >/dev/null; waitfrom $BE cshote.test.lan /.env 200
+check "détection exclue : fichiers sensibles servis, outil d attaque refusé" '[[ $(from $BE cshote.test.lan /.env) == 200 && $(curl -s -o /dev/null -w "%{http_code}" -A sqlmap/1.7 --interface $BE --resolve cshote.test.lan:80:$BE http://cshote.test.lan/) == 403 ]]'
+csput "{\"enabled\":true,\"excludeIps\":\"$BE\"}" >/dev/null
+api POST /api/crowdsec/decisions "{\"ip\":\"$BE\",\"minutes\":5}" >/dev/null; api POST /api/crowdsec/decisions "{\"ip\":\"$FR\",\"minutes\":5}" >/dev/null
+waitfrom $FR cshote.test.lan / 403; waitfrom $BE open.test.lan / 403
+check "adresse exclue : servie sur cet hôte malgré son bannissement, les autres refusées" '[[ $(from $BE cshote.test.lan /) == 200 && $(from $FR cshote.test.lan /) == 403 && $(from $BE open.test.lan /) == 403 ]]'
+csput '{"enabled":false}' >/dev/null; waitfrom $FR cshote.test.lan / 200
+check "protection désactivée : clients bannis servis sur cet hôte seulement" '[[ $(from $FR cshote.test.lan /) == 200 && $(from $FR cshote.test.lan /.env) == 200 && $(from $FR open.test.lan /) == 403 ]]'
+check "modification sans le champ (ancien client) : réglage conservé" '[[ $(api PUT /api/proxy-hosts/$CSID "{$CSH}") != *"\"error\""* && $(api GET /api/proxy-hosts/$CSID) == *"\"crowdsec\":{\"enabled\":false"* ]]'
+check "exclusions invalides refusées" '[[ $(csput "{\"excludeIps\":\"1.2.3.4; rm\"}") == *"adresse exclue invalide"* && $(csput "{\"excludeIps\":\"0.0.0.0/0\"}") == *"tout Internet"* && $(csput "{\"excludePaths\":\"pas un chemin\"}") == *"chemin exclu invalide"* ]]'
+api DELETE /api/proxy-hosts/$CSID >/dev/null
+clearbans
 api DELETE /api/proxy-hosts/$SHID >/dev/null; sleep 1
 
 echo "== Limitation de débit"
@@ -808,7 +831,7 @@ check "modification sans le champ (ancien client) : date conservée" 'api PUT /a
 # Routage SNI : trois services TLS qui gèrent eux-mêmes leur certificat
 for n in a b c; do openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout /tmp/e2e/sni-$n.key -out /tmp/e2e/sni-$n.crt -days 2 -subj "/CN=$n.sni.lan" 2>/dev/null; done
 SP=9611; for n in a b c; do openssl s_server -accept $SP -cert /tmp/e2e/sni-$n.crt -key /tmp/e2e/sni-$n.key -www -quiet >/dev/null 2>&1 & SP=$((SP+1)); done; sleep 0.5
-subj() { if [[ -n $1 ]]; then echo | openssl s_client -connect 127.0.0.1:19443 -servername "$1" 2>/dev/null; else echo | openssl s_client -connect 127.0.0.1:19443 -noservername 2>/dev/null; fi | openssl x509 -noout -subject 2>/dev/null; }
+subj() { if [[ -n $1 ]]; then echo | openssl s_client -connect 127.0.0.1:19443 -servername "$1" 2>/dev/null; else echo | openssl s_client -connect 127.0.0.1:19443 -noservername 2>/dev/null; fi | openssl x509 -noout -subject 2>/dev/null | sed 's/CN *= */CN = /'; } # OpenSSL récent affiche « CN=a », sans espaces
 SNI='{"incomingPort":19443,"forwardHost":"127.0.0.1","forwardPort":9613,"sni":{"enabled":true,"routes":[{"domains":["a.sni.lan"],"forwardHost":"127.0.0.1","forwardPort":9611},{"domains":["*.b.sni.lan","b.sni.lan"],"forwardHost":"127.0.0.1","forwardPort":9612}]}}'
 check "SNI : stream créé, nginx sans déchiffrement (ssl_preread)" '[[ $(api POST /api/streams "$SNI") == *"\"sni\":{\"enabled\":true"* ]] && grep -q "ssl_preread on;" $NG/stream/$(idof streams 19443).conf'
 check "SNI : chaque nom vers son service, certificat du service présenté" '[[ $(subj a.sni.lan) == *"CN = a.sni.lan"* && $(subj b.sni.lan) == *"CN = b.sni.lan"* ]]'

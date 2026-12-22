@@ -2076,6 +2076,7 @@
                     <li class="nav-item"><a href="#" class="nav-link" :class="modal.tab === 'ssl' && 'active'" @click.prevent="modal.tab = 'ssl'">SSL</a></li>
                     <template x-if="modal.kind !== 'dead'"><li class="nav-item"><a href="#" class="nav-link" :class="modal.tab === 'redirects' && 'active'" @click.prevent="modal.tab = 'redirects'">Redirections<span class="badge bg-secondary-lt ms-1" x-show="modal.data.redirects?.length" x-text="modal.data.redirects?.length"></span></a></li></template>
                     <li class="nav-item"><a href="#" class="nav-link" :class="modal.tab === 'security' && 'active'" @click.prevent="modal.tab = 'security'">Sécurité<span class="tab-dot" x-show="modal.data.forwardAuth?.enabled || (modal.data.geo &amp;&amp; modal.data.geo.mode !== 'off') || (modal.data.challenge &amp;&amp; modal.data.challenge.mode !== 'off') || (modal.kind === 'proxy' &amp;&amp; challengeGlobal &amp;&amp; challengeGlobal.mode !== 'off' &amp;&amp; !modal.data.challenge?.ignoreGlobal)"></span></a></li>
+                    <li class="nav-item"><a href="#" class="nav-link" :class="modal.tab === 'crowdsec' && 'active'" @click.prevent="modal.tab = 'crowdsec'">CrowdSec<span class="tab-dot" x-show="modal.data.crowdsec &amp;&amp; (!modal.data.crowdsec.enabled || modal.data.crowdsec.excludeIpsText.trim() || modal.data.crowdsec.excludePathsText.trim() || modal.data.crowdsec.excludeScenarios.length)"></span></a></li>
                     <template x-if="modal.kind === 'proxy'"><li class="nav-item"><a href="#" class="nav-link" :class="modal.tab === 'traffic' && 'active'" @click.prevent="modal.tab = 'traffic'">Trafic<span class="tab-dot" x-show="modal.data.errorPage?.enabled || modal.data.hotlink?.enabled || modal.data.bandwidth?.enabled"></span></a></li></template>
                     <li class="nav-item ms-auto"><a href="#" class="nav-link" :class="modal.tab === 'advanced' && 'active'" @click.prevent="modal.tab = 'advanced'" title="Avancé"><i class="ti ti-settings fs-2"></i></a></li>
                   </ul>
@@ -2369,6 +2370,26 @@
                         <div class="text-secondary small mt-2">Refus en 403. Réseau local et Let's Encrypt jamais bloqués. <span x-show="modal.data.geo.mode === 'allow'">Les adresses dont le pays est inconnu sont refusées.</span></div>
                       </div>
                       <label class="switch-tile mt-3" x-show="geoGlobal &amp;&amp; geoGlobal.mode !== 'off'"><span>Ne pas appliquer le blocage par pays global<div class="text-secondary small fw-normal">Règle de Paramètres : <span x-text="geoGlobal?.mode === 'allow' ? 'autoriser seulement' : 'bloquer'"></span> <span x-text="(geoGlobal?.countries || []).join(', ')"></span>. Cochez pour que cet hôte n'applique que sa propre règle.</div></span><span class="form-check form-check-single form-switch m-0"><input class="form-check-input" type="checkbox" x-model="modal.data.geo.ignoreGlobal"></span></label>
+                    </div>
+                  </div>
+
+                  <!-- CrowdSec -->
+                  <div x-show="modal.tab === 'crowdsec'">
+                    <div class="alert alert-warning py-2" x-show="csGlobal &amp;&amp; !csGlobal.enabled"><i class="ti ti-power me-1"></i>CrowdSec est désactivé pour tous les hôtes. Ces réglages s'appliqueront quand il sera réactivé.</div>
+                    <div class="alert alert-info py-2" x-show="csGlobal?.enabled &amp;&amp; csGlobal.mode === 'simulation'"><i class="ti ti-info-circle me-1"></i>CrowdSec est en simulation : les attaques sont enregistrées sans être bloquées.</div>
+                    <label class="switch-tile mb-3"><span>Protéger cet hôte avec CrowdSec<div class="text-secondary small fw-normal">Désactivé : trafic non analysé, et clients bannis ou présents dans une liste communautaire acceptés sur cet hôte.</div></span><span class="form-check form-check-single form-switch m-0"><input class="form-check-input" type="checkbox" x-model="modal.data.crowdsec.enabled"></span></label>
+                    <div x-show="modal.data.crowdsec.enabled">
+                      <h4 class="mb-2">Exclusions</h4>
+                      <div class="row">
+                        <div class="col-sm-6 mb-3"><label class="form-label">Adresses exclues</label><textarea class="form-control font-monospace" rows="3" x-model="modal.data.crowdsec.excludeIpsText" placeholder="203.0.113.10&#10;198.51.100.0/24"></textarea><small class="form-hint">Jamais analysées ni bloquées par CrowdSec sur cet hôte. Une IP ou une plage par ligne.</small></div>
+                        <div class="col-sm-6 mb-3"><label class="form-label">Chemins exclus</label><textarea class="form-control font-monospace" rows="3" x-model="modal.data.crowdsec.excludePathsText" placeholder="/api/&#10;/webhook/"></textarea><small class="form-hint">Non analysés. Un début de chemin par ligne. Un client déjà banni reste bloqué.</small></div>
+                      </div>
+                      <h4 class="mb-2">Détections actives sur cet hôte</h4>
+                      <div class="divide-y">
+                        <template x-for="sc in csGlobal?.scenarios || []" :key="sc.key">
+                          <label class="row"><span class="col"><span x-text="sc.label"></span><span class="badge bg-secondary-lt ms-2" x-show="!sc.enabled">désactivée pour tous les hôtes</span><div class="text-secondary small" x-text="sc.description"></div></span><span class="col-auto"><span class="form-check form-check-single form-switch"><input class="form-check-input" type="checkbox" :disabled="!sc.enabled" :checked="sc.enabled &amp;&amp; !modal.data.crowdsec.excludeScenarios.includes(sc.key)" @change="modal.data.crowdsec.excludeScenarios = $event.target.checked ? modal.data.crowdsec.excludeScenarios.filter((k) => k !== sc.key) : [...modal.data.crowdsec.excludeScenarios, sc.key]"></span></span></label>
+                        </template>
+                      </div>
                     </div>
                   </div>
 

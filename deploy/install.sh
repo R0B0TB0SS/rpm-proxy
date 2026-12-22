@@ -279,9 +279,22 @@ cat > /etc/logrotate.d/rpm-proxy <<'EOF'
     create 0640 www-data adm
     sharedscripts
     postrotate
-        # HUP (rechargement) et non USR1 : le dossier est fermé à www-data, donc seul le processus maître (root)
-        # peut rouvrir les journaux. Avec USR1, nginx continuait d'écrire dans l'archive, que CrowdSec ne lit pas.
-        [ ! -s /run/nginx.pid ] || kill -HUP "$(cat /run/nginx.pid)"
+        # Réouverture des journaux (USR1) sans recharger la configuration : un rechargement est refusé dès qu'un
+        # nom de serveur ne se résout plus, et nginx écrirait encore dans l'archive, que CrowdSec ne lit pas.
+        # Les processus www-data doivent traverser le dossier : ouvert le temps du signal (751), après avoir
+        # retiré aux autres utilisateurs l'accès à chaque fichier.
+        [ -s /run/nginx.pid ] || exit 0
+        dir=/var/log/nginx/rpm
+        archived() { ls -l /proc/[0-9]*/fd 2>/dev/null | grep '^l-wx' | grep -v modsec_audit | grep -q -- "-> $dir/.*\.log[.-]"; }
+        find "$dir" -type f -perm /007 -exec chmod o= {} +
+        trap 'chmod 750 "$dir"' EXIT
+        trap 'exit 1' HUP INT TERM
+        chmod 751 "$dir"
+        kill -USR1 "$(cat /run/nginx.pid)"
+        n=0
+        while sleep 0.2; archived && [ $n -lt 25 ]; do n=$((n+1)); done
+        # Secours : un processus écrit encore dans une archive après 5 secondes
+        if archived; then kill -HUP "$(cat /run/nginx.pid)"; fi
     endscript
 }
 # Alertes du pare-feu applicatif : ModSecurity ouvre ce fichier au démarrage de nginx et ne le rouvre jamais
@@ -297,6 +310,8 @@ cat > /etc/logrotate.d/rpm-proxy <<'EOF'
     copytruncate
 }
 EOF
+# logrotate ignore un fichier de réglages modifiable par d'autres que root (umask trop ouvert)
+chmod 644 /etc/logrotate.d/rpm-proxy
 # Installations antérieures à la 0.7.18c : ModSecurity écrit encore dans un journal déjà archivé.
 # Seul un redémarrage de nginx lui fait rouvrir le bon fichier (fait une seule fois, si nécessaire).
 NGINX_PID=$(cat /run/nginx.pid 2>/dev/null || true)

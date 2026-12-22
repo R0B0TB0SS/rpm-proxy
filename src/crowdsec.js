@@ -100,6 +100,23 @@ export function ipInCidr(ip, cidr) {
 }
 
 const settings = () => store.settings.crowdsec;
+
+// ---------------------------- Réglages par hôte ----------------------------
+// Onglet CrowdSec d'un hôte : protection active ou non, et exclusions (adresses, chemins, détections).
+// « unknown-host-probe » ne concerne que le site par défaut, qui n'est pas un hôte.
+export const HOST_SCENARIOS = Object.keys(SCENARIOS).filter((k) => k !== 'unknown-host-probe');
+export function hostCfg(h) {
+  const c = h?.crowdsec || {};
+  return { enabled: c.enabled !== false, excludeIps: c.excludeIps || [], excludePaths: c.excludePaths || [], excludeScenarios: c.excludeScenarios || [] };
+}
+const HOST_KEYS = { 'proxy-host': 'proxyHosts', 'redirection-host': 'redirectionHosts', 'dead-host': 'deadHosts' };
+function hostOfSource(source) {
+  const m = /^(proxy-host|redirection-host|dead-host)-(\d+)$/.exec(source || '');
+  return m ? (store.data[HOST_KEYS[m[1]]] || []).find((h) => h.id === Number(m[2])) : null;
+}
+// Chemin exclu de l'hôte. nginx compare le chemin normalisé, le journal garde celui du client : un chemin
+// qui remonte (« /api/../.env ») n'est jamais exclu, sinon l'exclusion servirait à échapper à la détection.
+const pathExcluded = (c, p) => !/(^|[/\\])\.\.?([/\\]|$)/.test(p) && c.excludePaths.some((x) => p.startsWith(x));
 const data = () => store.data.crowdsec;
 
 function isExempt(ip) {
@@ -223,6 +240,9 @@ export function processLine(line, now = Date.now(), source = null) {
   if (!e) return null;
   stats.processed++;
   stats.lastEventAt = new Date(now).toISOString();
+  const hc = hostCfg(hostOfSource(source));
+  // Hôte sans protection, ou adresse exclue sur cet hôte : ni analyse, ni refus à compter
+  if (!hc.enabled || hc.excludeIps.some((c) => ipInCidr(e.ip, c))) return null;
   // Client déjà bloqué : on compte les requêtes refusées
   const banned = data().decisions.find((d) => d.expiresAt > now && (d.ip === e.ip || (d.ip.includes('/') && ipInCidr(e.ip, d.ip))));
   if (banned) {
@@ -242,15 +262,16 @@ export function processLine(line, now = Date.now(), source = null) {
       return null;
     }
   }
+  const uri = decode(e.uri);
+  const pathOnly = uri.split('?')[0];
+  if (pathExcluded(hc, pathOnly)) return null;
   const bot = botStatus(e.ip, e.ua);
   if (bot?.status === 'verified') return null;
   const st = stateOf(e.ip);
   st.last = now;
-  const uri = decode(e.uri);
-  const pathOnly = uri.split('?')[0];
   st.samples.push(`${e.method} ${e.host}${e.uri.slice(0, 160)} → ${e.status}`);
   if (st.samples.length > 8) st.samples.shift();
-  const enabled = (k) => s.scenarios[k] !== false && !(bot?.status === 'claimed' && CLAIMED_BOT_EXEMPT.has(k));
+  const enabled = (k) => s.scenarios[k] !== false && !hc.excludeScenarios.includes(k) && !(bot?.status === 'claimed' && CLAIMED_BOT_EXEMPT.has(k));
   const triggered = [];
   const check = (key, note) => {
     if (!enabled(key)) return;

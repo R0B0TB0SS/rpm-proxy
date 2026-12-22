@@ -254,6 +254,20 @@ function wafHostInput(w) {
   return { mode, excludeRules, excludePaths };
 }
 
+// Onglet CrowdSec d'un hôte : protection active, adresses, chemins et détections exclus
+function crowdsecHostInput(c) {
+  if (!c || typeof c !== 'object') return { enabled: true, excludeIps: [], excludePaths: [], excludeScenarios: [] };
+  const excludeIps = v.stringList(c.excludeIps ?? '');
+  for (const x of excludeIps) {
+    if (!crowdsec.validIpOrCidr(x)) throw new v.ValidationError(`CrowdSec : adresse exclue invalide « ${x} » (IP ou plage CIDR)`);
+    if (/\/0+$/.test(x)) throw new v.ValidationError(`CrowdSec : la plage ${x} couvre tout Internet, désactivez plutôt la protection de l'hôte`);
+  }
+  const excludePaths = v.stringList(c.excludePaths ?? '').map((p) => v.urlPath(p, 'CrowdSec : chemin exclu'));
+  if (excludeIps.length > 100 || excludePaths.length > 50) throw new v.ValidationError('CrowdSec : 100 adresses et 50 chemins exclus au maximum');
+  const excludeScenarios = crowdsec.HOST_SCENARIOS.filter((k) => v.stringList(c.excludeScenarios ?? '').includes(k));
+  return { enabled: c.enabled === undefined ? true : v.bool(c.enabled), excludeIps, excludePaths, excludeScenarios };
+}
+
 // Défi anti-robots d'un hôte proxy
 const CHALLENGE_HOURS = [1, 6, 24, 72, 168, 720];
 function challengeInput(c, global = false) {
@@ -396,6 +410,7 @@ function proxyHostInput(b, selfId) {
   if (b.errorPage !== undefined || !selfId) h.errorPage = errorPageInput(b.errorPage);
   if (b.hotlink !== undefined || !selfId) h.hotlink = hotlinkInput(b.hotlink);
   if (b.bandwidth !== undefined || !selfId) h.bandwidth = bandwidthInput(b.bandwidth);
+  if (b.crowdsec !== undefined || !selfId) h.crowdsec = crowdsecHostInput(b.crowdsec);
   scheduleField(h, b, 'proxyHosts', selfId);
   return h;
 }
@@ -418,6 +433,7 @@ function redirectionInput(b, selfId) {
     geo: geoInput(b.geo),
     redirects: redirectsInput(b.redirects),
   };
+  if (b.crowdsec !== undefined || !selfId) r.crowdsec = crowdsecHostInput(b.crowdsec);
   scheduleField(r, b, 'redirectionHosts', selfId);
   return r;
 }
@@ -431,6 +447,7 @@ function deadHostInput(b, selfId) {
     advancedConfig: v.rawConfig(b.advancedConfig), enabled: b.enabled === undefined ? true : v.bool(b.enabled),
     geo: geoInput(b.geo),
   };
+  if (b.crowdsec !== undefined || !selfId) h.crowdsec = crowdsecHostInput(b.crowdsec);
   scheduleField(h, b, 'deadHosts', selfId);
   return h;
 }
@@ -1019,6 +1036,11 @@ export function buildAdmin() {
   // -------------------------------- CrowdSec ---------------------------------
   app.get('/api/crowdsec/blocked', async (req) => blockedClients(String(req.query.range || '24h'), { fresh: req.query.fresh === '1' }));
   app.get('/api/crowdsec', async (req) => ({ ...crowdsec.overview(), settings: store.settings.crowdsec, myIp: String(req.ip || '').replace(/^::ffff:/, '') }));
+  // Lecture pour tous les rôles : état général affiché dans l'onglet « CrowdSec » des hôtes
+  app.get('/api/crowdsec/global', async () => {
+    const s = store.settings.crowdsec;
+    return { enabled: s.enabled !== false, mode: s.mode, scenarios: crowdsec.HOST_SCENARIOS.map((key) => ({ key, label: crowdsec.SCENARIOS[key].label, description: crowdsec.SCENARIOS[key].description, enabled: s.scenarios[key] !== false })) };
+  });
   app.put('/api/crowdsec/settings', async (req) => {
     const b = req.body || {};
     const s = store.settings.crowdsec;

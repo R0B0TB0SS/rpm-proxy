@@ -13,6 +13,7 @@ let offset = 0;
 let inode = null;
 let head = Buffer.alloc(0); // début du fichier : change quand le journal est vidé sur place (copytruncate)
 const HEAD = 512;
+let archive = null; // dernier journal archivé connu (.1)
 let timer = null;
 
 function hostIdFor(domain) {
@@ -54,14 +55,41 @@ export function parseAudit(line) {
   };
 }
 
-function readAt(pos, len) {
-  const fd = fs.openSync(config.wafAuditLog, 'r');
+function readAt(pos, len, file = config.wafAuditLog) {
+  const fd = fs.openSync(file, 'r');
   try {
     const buf = Buffer.alloc(len);
     return buf.subarray(0, fs.readSync(fd, buf, 0, len, pos));
   } finally {
     fs.closeSync(fd);
   }
+}
+
+function add(text) {
+  for (const line of text.split('\n')) {
+    const e = line.trim() && parseAudit(line);
+    if (e && e.rules.length && !events.some((x) => x.id === e.id)) events.unshift(e);
+  }
+  if (events.length > MAX) events.length = MAX;
+}
+
+const archiveFile = () => `${config.wafAuditLog}.1`;
+function archiveId() {
+  try {
+    const st = fs.statSync(archiveFile());
+    return `${st.ino}:${st.size}:${st.mtimeMs}`;
+  } catch {
+    return null;
+  }
+}
+
+// Alertes écrites entre la dernière lecture et l'archivage : elles ne sont plus que dans l'archive
+function readArchiveEnd() {
+  try {
+    if (head.length && !readAt(0, head.length, archiveFile()).equals(head)) return; // autre journal
+    const len = Math.min(fs.statSync(archiveFile()).size - offset, 8 * 1024 * 1024);
+    if (len > 0) add(readAt(offset, len, archiveFile()).toString('utf8'));
+  } catch { /* pas d'archive */ }
 }
 
 function poll() {
@@ -72,7 +100,12 @@ function poll() {
     return;
   }
   // Rotation ou remise à zéro du journal, y compris s'il a déjà retrouvé sa taille depuis (début différent)
-  if (st.ino !== inode || st.size < offset || (head.length && !readAt(0, head.length).equals(head))) {
+  const reset = st.ino !== inode || st.size < offset || (head.length > 0 && !readAt(0, head.length).equals(head));
+  const known = archive;
+  archive = archiveId();
+  // Rien encore lu dans ce journal (head vide) : seule l'apparition d'une nouvelle archive révèle l'archivage
+  if (head.length ? reset : archive !== known) readArchiveEnd();
+  if (reset) {
     inode = st.ino;
     offset = 0;
     head = Buffer.alloc(0);
@@ -86,15 +119,12 @@ function poll() {
   // Début repris des octets lus, et non d'une relecture : le journal a pu être vidé entre-temps
   if (offset === 0) head = Buffer.from(buf.subarray(0, Math.min(HEAD, buf.lastIndexOf(10) + 1)));
   offset += buf.lastIndexOf(10) + 1;
-  for (const line of text.slice(0, end).split('\n')) {
-    const e = line.trim() && parseAudit(line);
-    if (e && e.rules.length) events.unshift(e);
-  }
-  if (events.length > MAX) events.length = MAX;
+  add(text.slice(0, end));
 }
 
 export function start() {
   // Au démarrage, on reprend les dernières alertes du journal existant
+  archive = archiveId();
   try {
     const st = fs.statSync(config.wafAuditLog);
     inode = st.ino;
@@ -142,4 +172,5 @@ export const resetForTests = () => {
   offset = 0;
   inode = null;
   head = Buffer.alloc(0);
+  archive = null;
 };

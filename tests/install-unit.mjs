@@ -50,9 +50,36 @@ ok('archivage : journal du pare-feu copié puis vidé, jamais renommé ; les aut
   const other = stanzas.find((s) => s !== waf);
   assert.match(waf.body, /^\s*copytruncate$/m);
   assert.doesNotMatch(waf.body, /^\s*create/m);
-  assert.match(other.body, /kill -HUP/); // USR1 : les processus www-data ne peuvent pas rouvrir les journaux
-  assert.doesNotMatch(other.body, /kill -USR1/);
+  assert.match(other.body, /kill -USR1/); // pas de rechargement : refusé si un nom de serveur ne se résout plus
   assert.doesNotMatch(other.body, /copytruncate/);
+});
+if (process.platform === 'linux') {
+  // Faux nginx : un processus qui garde son journal ouvert et le rouvre (ou non) sur USR1
+  const reopen = (onUsr1) => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'rpm-rotate-'));
+    try {
+      const body = stanzas[0].body.split(/^ *postrotate\n/m)[1].split(/^ *endscript/m)[0]
+        .replaceAll('/run/nginx.pid', `${d}/pid`).replaceAll('/var/log/nginx/rpm', `${d}/rpm`);
+      fs.writeFileSync(`${d}/post.sh`, body);
+      return bash(`cd "$D"; mkdir rpm; chmod 750 rpm; umask 022
+        bash -c 'exec 9>>rpm/a.log; trap "stat -c %a rpm rpm/a.log rpm/a.log.1 | xargs >vu; ${onUsr1}" USR1; trap "echo hup >hup; exec 9>>rpm/a.log" HUP; echo pret >pret; while :; do sleep 0.05; done' >/dev/null 2>&1 &
+        P=$!; trap 'kill $P' EXIT; echo $P >pid; until [[ -s pret ]]; do sleep 0.05; done
+        mv rpm/a.log rpm/a.log.1; touch rpm/a.log
+        sh post.sh; sleep 0.3
+        echo "$(cat vu)|$(stat -c %a rpm)|$(readlink /proc/$P/fd/9 | sed 's#.*/##')|$(cat hup 2>/dev/null || true)"`, { D: d }).trim();
+    } finally {
+      fs.rmSync(d, { recursive: true, force: true });
+    }
+  };
+  ok('archivage : journaux rouverts sans rechargement, dossier refermé, fichiers jamais lisibles par les autres', () => {
+    assert.equal(reopen('exec 9>>rpm/a.log'), '751 640 640|750|a.log|');
+  });
+  ok('archivage : rechargement de secours si un processus garde l\'archive ouverte', () => {
+    assert.equal(reopen(':'), '751 640 640|750|a.log|hup');
+  });
+}
+ok('réglages d\'archivage en 644 (sinon ignorés par logrotate)', () => {
+  assert.match(script, /\nEOF\n[^\n]*\nchmod 644 \/etc\/logrotate\.d\/rpm-proxy\n/);
 });
 ok('dossier des journaux fermé aux autres utilisateurs (nginx crée ses journaux en 644)', () => {
   assert.match(script, /chown root:adm \/var\/log\/nginx\/rpm && chmod 750 \/var\/log\/nginx\/rpm\n/);

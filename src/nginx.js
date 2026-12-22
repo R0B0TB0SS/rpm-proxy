@@ -10,7 +10,7 @@ import { store } from './store.js';
 import { isActive as lockdownActive } from './lockdown.js';
 import { activeLimit, cfg as hostSurgeCfg } from './hostsurge.js';
 import * as notify from './notify.js';
-import { bannedList, SENSITIVE, SCANNERS } from './crowdsec.js';
+import { bannedList, hostCfg as csHostCfg, SENSITIVE, SCANNERS } from './crowdsec.js';
 import { allEntries as blocklistEntries } from './blocklists.js';
 import { rangesForCountries, LAN_V4_RANGES, LAN_V6_CIDRS } from './geoip.js';
 import { certFiles } from './certs.js';
@@ -258,7 +258,7 @@ function serverBlocks({ comment, domains, host, body, logName }) {
   const edge = isProxy ? edgeServerParts(host) : { pre: [], locations: [] };
   const rl = isProxy ? [...rateLimitServerLines(host), ...wafServerLines(host)] : [];
   const errs = serverErrorLines(host, isProxy && !!wafCfg(host).mode);
-  const acme = [...rl, ...errs, `include ${D()}/snippets/crowdsec.conf;`, ...(globalGeo ? [deny('$rpm_geodeny_global')] : []), ...(geoVar ? [deny(geoVar)] : []), ...edge.pre, `include ${D()}/snippets/acme.conf;`, ...edge.locations].join('\n');
+  const acme = [...rl, ...errs, ...crowdsecLines(host, logName), ...(globalGeo ? [deny('$rpm_geodeny_global')] : []), ...(geoVar ? [deny(geoVar)] : []), ...edge.pre, `include ${D()}/snippets/acme.conf;`, ...edge.locations].join('\n');
   const blocks = [`# ${comment}`];
   if (host.certificateId && !ssl) blocks.push('# ATTENTION : certificat introuvable sur le disque, hôte servi en HTTP uniquement');
   if (ssl && host.sslForced) {
@@ -669,11 +669,45 @@ export function shieldActive() {
   const c = store.settings.crowdsec || {};
   return c.enabled !== false && c.mode !== 'simulation';
 }
+const pathRe = (p) => p.replace(/[.+?*()[\]{}|^$\\]/g, '\\$&');
+
+// Refus CrowdSec d'un hôte (onglet CrowdSec de l'hôte). Sans réglage propre : règle commune $rpm_deny.
+// Exclusions : adresse exclue = jamais refusée ici ; chemin ou détection exclus = pas de bouclier (un client
+// déjà banni reste refusé).
+const csOwn = (h) => {
+  const c = csHostCfg(h);
+  return c.enabled && (c.excludeIps.length > 0 || c.excludePaths.length > 0 || c.excludeScenarios.some((k) => k === 'sensitive-files' || k === 'scanner-ua'));
+};
+const denyBlock = (v) => `set $rpm_block "";\nif (${v}) {\n    set $rpm_block ${v};\n    return 403;\n}\n`;
+// Mode urgence : connexion fermée pour tout ce qui ne vient pas du réseau local (sauf validations Let's Encrypt)
+const lockdownBlock = () => (lockdownActive() ? '# Mode urgence\nset $rpm_ld "${rpm_rl_exempt}${rpm_acme_path}";\nif ($rpm_ld = "00") {\n    set $rpm_block lockdown;\n    return 444;\n}\n' : '');
+function crowdsecLines(h, logName) {
+  if (!csHostCfg(h).enabled) return [`# CrowdSec désactivé pour cet hôte\nset $rpm_block "";\n${lockdownBlock()}`.trimEnd()];
+  if (csOwn(h)) return [`# CrowdSec : exclusions propres à cet hôte\n${denyBlock(`$rpm_deny_${logName.replace(/-/g, '_')}`)}${lockdownBlock()}`.trimEnd()];
+  return [`include ${D()}/snippets/crowdsec.conf;`];
+}
+function crowdsecHostMaps() {
+  const d = store.data;
+  const l = [];
+  for (const [kind, hosts] of [['proxy_host', d.proxyHosts], ['redirection_host', d.redirectionHosts], ['dead_host', d.deadHosts || []]]) {
+    for (const h of hosts.filter((x) => x.enabled && csOwn(x))) {
+      const c = csHostCfg(h);
+      const n = `${kind}_${h.id}`;
+      const off = (k) => c.excludeScenarios.includes(k);
+      l.push(`# Exclusions CrowdSec de ${n}`,
+        `geo $rpm_csx_ip_${n} {`, '    default 0;', ...c.excludeIps.map((x) => `    ${x} 1;`), '}',
+        `map $uri $rpm_csx_path_${n} {`, '    default 0;', ...c.excludePaths.map((p) => `    "~^${pathRe(p)}" 1;`), '}',
+        `map "$rpm_csx_ip_${n}$rpm_csx_path_${n}:$rpm_banned:$rpm_blocklisted:$rpm_shield_skip$rpm_sensitive$rpm_scanner" $rpm_deny_${n} {`, '    default "";', '    "~^0.:1:" crowdsec;', '    "~^0.:0:1:" blocklist;',
+        ...(off('sensitive-files') ? [] : ['    "~^00:0:0:01" sensitive;']), ...(off('scanner-ua') ? [] : ['    "~^00:0:0:0.1" scanner;']), '}');
+    }
+  }
+  return l;
+}
 function shieldConf() {
   const c = store.settings.crowdsec || {};
   const sh = c.shield || {};
   const on = shieldActive();
-  const allow = (sh.allowPaths || []).map((p) => `    "~^${p.replace(/[.+?*()[\]{}|^$\\]/g, '\\$&')}" 0;`);
+  const allow = (sh.allowPaths || []).map((p) => `    "~^${pathRe(p)}" 0;`);
   return [
     "# Bouclier CrowdSec : blocage immédiat par nginx (fichiers sensibles, outils d'attaque)",
     'geo $rpm_shield_skip {', '    default 0;', ...(on ? (c.whitelist || []).map((x) => `    ${x} 1;`) : []), '}',
@@ -919,7 +953,7 @@ server {
     ...shieldConf(),
     '# Refus : blocage CrowdSec, liste communautaire, fichier sensible ou outil d\'attaque',
     // La valeur est la cause du refus, enregistrée dans le journal ([Block …]) pour les statistiques
-    'map "$rpm_banned:$rpm_blocklisted:$rpm_shield_skip$rpm_sensitive$rpm_scanner" $rpm_deny {', '    default "";', '    "~^1:" crowdsec;', '    "~^0:1:" blocklist;', '    "~^0:0:01" sensitive;', '    "~^0:0:0.1" scanner;', '}', ''].join('\n');
+    'map "$rpm_banned:$rpm_blocklisted:$rpm_shield_skip$rpm_sensitive$rpm_scanner" $rpm_deny {', '    default "";', '    "~^1:" crowdsec;', '    "~^0:1:" blocklist;', '    "~^0:0:01" sensitive;', '    "~^0:0:0.1" scanner;', '}', ...crowdsecHostMaps(), ''].join('\n');
   files['crowdsec/geo.conf'] = geoConf();
   files['cache.conf'] = cacheConf();
   files['edge.conf'] = edgeConf();
@@ -934,9 +968,7 @@ server {
   // Page d'erreur globale (Paramètres), incluse par les hôtes qui l'utilisent
   files['snippets/rpm-errors.conf'] = rpmErrorLocations();
   files['snippets/error-page.conf'] = pageOn(globalErrorPage()) ? errorLocation('@rpm_err_global', globalErrorPage()) + '\n' : '# Page d\'erreur globale désactivée\n';
-  files['snippets/crowdsec.conf'] = 'set $rpm_block "";\nif ($rpm_deny) {\n    set $rpm_block $rpm_deny;\n    return 403;\n}\n'
-    // Mode urgence : connexion fermée pour tout ce qui ne vient pas du réseau local (sauf validations Let's Encrypt)
-    + (lockdownActive() ? '# Mode urgence\nset $rpm_ld "${rpm_rl_exempt}${rpm_acme_path}";\nif ($rpm_ld = "00") {\n    set $rpm_block lockdown;\n    return 444;\n}\n' : '');
+  files['snippets/crowdsec.conf'] = denyBlock('$rpm_deny') + lockdownBlock();
   for (const al of d.accessLists || []) {
     files[`access/${al.id}.htpasswd`] = al.items.map((i) => `${i.username}:${i.hash}`).join('\n') + '\n';
   }

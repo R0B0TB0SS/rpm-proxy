@@ -1,5 +1,5 @@
 // Interface RPM — mise en page calquée sur Nginx Proxy Manager 2.17 (Tabler), pilotée par Alpine.js
-const VERSION = '0.7.18c';
+const VERSION = '0.7.19';
 
 const blank = {
   proxy: () => ({ domains: [], forwardScheme: 'http', forwardHost: '', forwardPort: 80, certificateId: '', accessListId: '', sslForced: false, http2: false, hsts: false, hstsSubdomains: false, websockets: false, blockExploits: false, cachingEnabled: false, advancedConfig: '', locations: [], enabled: true, geo: { mode: 'off', countries: [] }, forwardAuth: { enabled: false, provider: 'authentik', url: '', excludePaths: [] } }),
@@ -172,6 +172,7 @@ window.rpmApp = () => ({
   settingsTab: 'default-site',
   geoGlobal: null,
   challengeGlobal: null,
+  csGlobal: null, // état général de CrowdSec, pour l'onglet CrowdSec d'un hôte
   rateGlobal: null,
   wafInfo: null,
   wafShown: 25,
@@ -1818,6 +1819,9 @@ window.rpmApp = () => ({
         data.geo = data.geo ? { mode: data.geo.mode || 'off', countries: [...(data.geo.countries || [])], ignoreGlobal: !!data.geo.ignoreGlobal } : { mode: 'off', countries: [], ignoreGlobal: false };
         this.api('GET', '/api/geo/global').then((g) => (this.geoGlobal = g)).catch(() => {});
         if (!this.countries.length) this.loadCountries();
+        const cs = data.crowdsec || {};
+        data.crowdsec = { enabled: cs.enabled !== false, excludeIpsText: (cs.excludeIps || []).join('\n'), excludePathsText: (cs.excludePaths || []).join('\n'), excludeScenarios: [...(cs.excludeScenarios || [])] };
+        this.api('GET', '/api/crowdsec/global').then((g) => (this.csGlobal = g)).catch(() => {});
       }
       if (kind === 'proxy' || kind === 'redirect') data.redirects = (data.redirects || []).map((r) => ({ ...r, _k: Math.random() }));
       if (kind === 'proxy') {
@@ -1973,6 +1977,9 @@ window.rpmApp = () => ({
         if (body.forwardAuth) {
           body.forwardAuth.excludePaths = body.forwardAuth.excludePathsText || '';
           delete body.forwardAuth.excludePathsText;
+        }
+        if (body.crowdsec) {
+          body.crowdsec = { enabled: body.crowdsec.enabled, excludeIps: body.crowdsec.excludeIpsText || '', excludePaths: body.crowdsec.excludePathsText || '', excludeScenarios: body.crowdsec.excludeScenarios };
         }
         if (body.waf) {
           body.waf = { mode: body.waf.mode, excludeRules: body.waf.excludeRulesText || '', excludePaths: body.waf.excludePathsText || '' };

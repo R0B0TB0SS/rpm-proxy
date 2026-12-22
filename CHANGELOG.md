@@ -1,5 +1,12 @@
 # Nouveautés de RPM
 
+## 0.7.19
+
+- **Onglet CrowdSec dans chaque hôte** (proxy, redirection et 404) : activez ou désactivez la protection pour cet hôte, et ajoutez des exclusions. Une adresse exclue n'est jamais analysée ni bloquée sur cet hôte, un chemin exclu n'est plus analysé, et chaque type de détection peut être désactivé séparément. Les hôtes existants restent protégés comme avant.
+- CrowdSec, trafic en direct et détection des pics : les nouvelles requêtes restent vues après l'archivage quotidien des journaux, même quand le nom d'un serveur derrière RPM ne se résout plus à ce moment-là. L'archivage ne recharge plus la configuration de nginx.
+- Pare-feu applicatif : une alerte écrite dans les secondes qui précèdent l'archivage apparaît maintenant dans le panel.
+- Installation : l'archivage des journaux fonctionne aussi sur un système aux droits par défaut trop ouverts, où il était ignoré.
+
 ## 0.7.18c
 
 - CrowdSec, trafic en direct et détection des pics : les nouvelles requêtes sont de nouveau vues après l'archivage quotidien des journaux. nginx n'avait pas le droit de rouvrir ses journaux et continuait d'écrire dans l'archive jusqu'à son prochain rechargement : pendant ce temps, CrowdSec ne bannissait plus personne.

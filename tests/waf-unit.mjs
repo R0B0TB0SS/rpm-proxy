@@ -72,6 +72,28 @@ check('journal vidé puis devenu plus gros entre deux lectures : toutes les aler
   assert.deepEqual(ids(), ['d3', 'd2', 'd1', 'c1', 'b1', 'a2', 'a1']);
   assert.equal(ids().length, 7);
 });
+check('alertes écrites juste avant l\'archivage, pas encore lues : reprises de l\'archive, une seule fois', () => {
+  write('e1');
+  fs.copyFileSync(log, `${log}.1`);
+  fs.truncateSync(log);
+  write('e2');
+  assert.deepEqual(ids().slice(0, 3), ['e2', 'e1', 'd3']);
+  assert.equal(ids().length, 9);
+});
+check('première alerte du journal archivée avant toute lecture : reprise de l\'archive', () => {
+  fs.truncateSync(log);
+  assert.equal(ids().length, 9); // journal vide lu
+  write('f1');
+  fs.copyFileSync(log, `${log}.1`);
+  assert.deepEqual(ids().slice(0, 2), ['f1', 'e2']); // copie faite, journal pas encore vidé : pas de doublon
+  fs.truncateSync(log);
+  assert.equal(ids().length, 10);
+  write('g1');
+  fs.copyFileSync(log, `${log}.1`);
+  fs.truncateSync(log);
+  assert.deepEqual(ids().slice(0, 3), ['g1', 'f1', 'e2']);
+  assert.equal(ids().length, 11);
+});
 
 fs.closeSync(fd);
 fs.rmSync(base, { recursive: true, force: true });
