@@ -137,11 +137,12 @@ async function loadDataset(range) {
     if (!ds.moved) break;
     await new Promise((r) => { setTimeout(r, 300); });
   }
+  if (ds.moved) ds.unreadable ||= 'moved'; // toujours perturbé : total peut-être incomplet, signalé
   return ds;
 }
 
 async function readDataset(range) {
-  let unreadable = null; // 'dir' (dossier refusé) ou 'file' (un journal illisible ou abîmé) : signalé dans le panel
+  let unreadable = null; // 'dir' (dossier refusé), 'file' (journal illisible ou abîmé) ou 'moved' : signalé dans le panel
   let moved = false; // journaux renommés pendant la lecture
   const now = Date.now();
   const starts = bucketStarts(range, now);

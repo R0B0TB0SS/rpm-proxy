@@ -2,12 +2,15 @@
 
 ## 0.7.19b
 
-- Archivage quotidien des journaux : RPM garde l'accès aux journaux en permanence. Avant, il le perdait un court instant chaque nuit. Le dossier appartient maintenant au groupe `rpm-logs`, dont font partie RPM, nginx et les membres actuels du groupe `adm` (un outil externe qui lit ces journaux doit être redémarré une fois).
+- **CrowdSec : analyse protégée contre les adresses piégées.** Des requêtes très longues, faites exprès, pouvaient ralentir ou figer le panel plusieurs secondes.
+- Archivage quotidien des journaux : RPM garde l'accès aux journaux en permanence. Avant, il le perdait un court instant chaque nuit.
 - CrowdSec, trafic en direct et détection des pics : les requêtes écrites juste avant et pendant l'archivage sont toutes analysées.
 - Statistiques : plus de requêtes comptées deux fois ou oubliées si la page est actualisée pendant l'archivage, et un message prévient quand des journaux sont illisibles, au lieu d'afficher 0 sans explication.
 - CrowdSec, chemins exclus d'un hôte : les dernières adresses trafiquées connues (doubles encodages, caractères invisibles…) n'échappent plus à la détection.
 - Une adresse invalide ou trop longue renvoie de nouveau le bon code d'erreur (400 ou 414) au lieu de 500. Ces deux erreurs utilisent la page simple de nginx.
-- Mobile : tous les onglets des fenêtres (hôte, liste d'accès, stream) sont visibles, sans avoir à les faire défiler.
+- Mobile : tous les onglets des fenêtres (hôte, liste d'accès, stream) sont visibles, sans avoir à les faire défiler, et le bouton « Enregistrer » n'est plus caché sous le contenu.
+- Tablette : le menu passe en version repliée sous 992 px, la page ne déborde plus.
+- Anglais : le titre de la fenêtre des journaux d'un hôte est traduit.
 
 ## 0.7.19a
 

@@ -132,15 +132,15 @@
 <template x-if="ready &amp;&amp; route !== 'login' &amp;&amp; route !== 'mfa-setup'">
 <div class="page">
   <!-- En-tête -->
-  <header class="navbar navbar-expand-md d-print-none">
+  <header class="navbar navbar-expand-lg d-print-none">
     <div class="container-xl">
       <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar-menu" aria-controls="navbar-menu" aria-expanded="false" aria-label="Menu">
         <span class="navbar-toggler-icon"></span><span class="badge badge-dot bg-orange upd-dot upd-dot-menu" x-show="gh?.available" title="Nouvelle version de RPM disponible"></span>
       </button>
-      <div class="navbar-brand pe-0 pe-md-3">
+      <div class="navbar-brand pe-0 pe-lg-3">
         <a href="#/" class="brand"><span class="brand-icon">R</span><div><div class="brand-title">RPM</div><div class="brand-sub d-none d-sm-block">Robotboss Proxy Manager</div></div></a>
       </div>
-      <div class="navbar-nav flex-row order-md-last">
+      <div class="navbar-nav flex-row order-lg-last">
         <div class="nav-item me-2">
           <a href="#" class="nav-link px-0" @click.prevent="openPalette()" title="Recherche rapide (Ctrl+K ou /)" aria-label="Recherche rapide"><i class="ti ti-search fs-2"></i></a>
         </div>
@@ -178,14 +178,14 @@
   </header>
 
   <!-- Menu -->
-  <header class="navbar-expand-md">
+  <header class="navbar-expand-lg">
     <div class="collapse navbar-collapse" id="navbar-menu">
       <div class="navbar">
         <div class="container-xl">
           <ul class="navbar-nav">
-            <li class="nav-item" :class="route === 'dashboard' && 'active'"><a class="nav-link" href="#/dashboard"><span class="nav-link-icon d-md-none d-lg-inline-block"><i class="ti ti-home fs-2"></i></span><span class="nav-link-title">Tableau de bord</span></a></li>
+            <li class="nav-item" :class="route === 'dashboard' && 'active'"><a class="nav-link" href="#/dashboard"><span class="nav-link-icon"><i class="ti ti-home fs-2"></i></span><span class="nav-link-title">Tableau de bord</span></a></li>
             <li class="nav-item dropdown" :class="isHostsRoute() && 'active'">
-              <a class="nav-link dropdown-toggle" href="#" data-bs-toggle="dropdown" role="button" aria-expanded="false" @click.prevent><span class="nav-link-icon d-md-none d-lg-inline-block"><i class="ti ti-device-desktop fs-2"></i></span><span class="nav-link-title">Hôtes</span></a>
+              <a class="nav-link dropdown-toggle" href="#" data-bs-toggle="dropdown" role="button" aria-expanded="false" @click.prevent><span class="nav-link-icon"><i class="ti ti-device-desktop fs-2"></i></span><span class="nav-link-title">Hôtes</span></a>
               <div class="dropdown-menu">
                 <a class="dropdown-item" :class="route === 'proxy-hosts' && 'active'" href="#/proxy-hosts">Hôtes proxy</a>
                 <a class="dropdown-item" :class="route === 'redirection-hosts' && 'active'" href="#/redirection-hosts">Hôtes de redirection</a>
@@ -193,13 +193,13 @@
                 <a class="dropdown-item" :class="route === 'dead-hosts' && 'active'" href="#/dead-hosts">Hôtes 404</a>
               </div>
             </li>
-            <li class="nav-item" :class="route === 'access-lists' && 'active'"><a class="nav-link" href="#/access-lists"><span class="nav-link-icon d-md-none d-lg-inline-block"><i class="ti ti-lock fs-2"></i></span><span class="nav-link-title">Listes d'accès</span></a></li>
-            <li class="nav-item" :class="route === 'crowdsec' && 'active'"><a class="nav-link" href="#/crowdsec"><span class="nav-link-icon d-md-none d-lg-inline-block"><i class="ti ti-shield-bolt fs-2"></i></span><span class="nav-link-title">CrowdSec</span><span class="badge bg-red text-red-fg ms-2 nav-badge" x-show="csActiveCount" x-text="csActiveCount"></span></a></li>
-            <li class="nav-item" :class="route === 'certificates' && 'active'"><a class="nav-link" href="#/certificates"><span class="nav-link-icon d-md-none d-lg-inline-block"><i class="ti ti-shield fs-2"></i></span><span class="nav-link-title">Certificats</span><span class="badge bg-red text-red-fg ms-1" x-show="auth.ctAlerts" x-text="auth.ctAlerts" title="Certificats inconnus détectés"></span></a></li>
-            <li class="nav-item" x-show="isAdmin()" :class="route === 'users' && 'active'"><a class="nav-link" href="#/users"><span class="nav-link-icon d-md-none d-lg-inline-block"><i class="ti ti-user fs-2"></i></span><span class="nav-link-title">Utilisateurs</span></a></li>
-            <li class="nav-item" :class="route === 'audit-log' && 'active'"><a class="nav-link" href="#/audit-log"><span class="nav-link-icon d-md-none d-lg-inline-block"><i class="ti ti-book fs-2"></i></span><span class="nav-link-title">Journaux d'audit</span></a></li>
-            <li class="nav-item" :class="route === 'logs' && 'active'"><a class="nav-link" href="#/logs"><span class="nav-link-icon d-md-none d-lg-inline-block"><i class="ti ti-file-text fs-2"></i></span><span class="nav-link-title">Journaux</span></a></li>
-            <li class="nav-item" x-show="isAdmin()" :class="route === 'settings' && 'active'"><a class="nav-link" href="#/settings"><span class="nav-link-icon d-md-none d-lg-inline-block"><i class="ti ti-settings fs-2"></i></span><span class="nav-link-title">Paramètres</span><span class="badge badge-dot bg-orange ms-1 upd-dot" x-show="gh?.available" title="Nouvelle version de RPM disponible"></span></a></li>
+            <li class="nav-item" :class="route === 'access-lists' && 'active'"><a class="nav-link" href="#/access-lists"><span class="nav-link-icon"><i class="ti ti-lock fs-2"></i></span><span class="nav-link-title">Listes d'accès</span></a></li>
+            <li class="nav-item" :class="route === 'crowdsec' && 'active'"><a class="nav-link" href="#/crowdsec"><span class="nav-link-icon"><i class="ti ti-shield-bolt fs-2"></i></span><span class="nav-link-title">CrowdSec</span><span class="badge bg-red text-red-fg ms-2 nav-badge" x-show="csActiveCount" x-text="csActiveCount"></span></a></li>
+            <li class="nav-item" :class="route === 'certificates' && 'active'"><a class="nav-link" href="#/certificates"><span class="nav-link-icon"><i class="ti ti-shield fs-2"></i></span><span class="nav-link-title">Certificats</span><span class="badge bg-red text-red-fg ms-1" x-show="auth.ctAlerts" x-text="auth.ctAlerts" title="Certificats inconnus détectés"></span></a></li>
+            <li class="nav-item" x-show="isAdmin()" :class="route === 'users' && 'active'"><a class="nav-link" href="#/users"><span class="nav-link-icon"><i class="ti ti-user fs-2"></i></span><span class="nav-link-title">Utilisateurs</span></a></li>
+            <li class="nav-item" :class="route === 'audit-log' && 'active'"><a class="nav-link" href="#/audit-log"><span class="nav-link-icon"><i class="ti ti-book fs-2"></i></span><span class="nav-link-title">Journaux d'audit</span></a></li>
+            <li class="nav-item" :class="route === 'logs' && 'active'"><a class="nav-link" href="#/logs"><span class="nav-link-icon"><i class="ti ti-file-text fs-2"></i></span><span class="nav-link-title">Journaux</span></a></li>
+            <li class="nav-item" x-show="isAdmin()" :class="route === 'settings' && 'active'"><a class="nav-link" href="#/settings"><span class="nav-link-icon"><i class="ti ti-settings fs-2"></i></span><span class="nav-link-title">Paramètres</span><span class="badge badge-dot bg-orange ms-1 upd-dot" x-show="gh?.available" title="Nouvelle version de RPM disponible"></span></a></li>
           </ul>
         </div>
       </div>
@@ -369,7 +369,7 @@
                 </table>
               </div>
               <div class="text-secondary small mt-2" x-show="stats?.truncated"><i class="ti ti-info-circle me-1"></i>Journaux très volumineux : seule une partie a été analysée.</div>
-              <div class="text-warning small mt-2" x-show="stats?.unreadable"><i class="ti ti-alert-triangle me-1"></i>Des journaux sont illisibles : les chiffres affichés sont incomplets.</div>
+              <div class="text-warning small mt-2" x-show="stats?.unreadable"><i class="ti ti-alert-triangle me-1"></i>Certains journaux n'ont pas pu être lus : les chiffres affichés sont incomplets.</div>
             </div>
           </div>
 
@@ -1215,7 +1215,7 @@
                 </div>
                 <div class="chart-empty" x-show="csBlocked &amp;&amp; !csBlocked.totals.clients"><i class="ti ti-shield-check fs-1 d-block mb-1"></i>Aucun client bloqué sur cette période.</div>
               </div>
-              <div class="text-warning small mt-2" x-show="csBlocked?.unreadable"><i class="ti ti-alert-triangle me-1"></i>Des journaux sont illisibles : les chiffres affichés sont incomplets.</div>
+              <div class="text-warning small mt-2" x-show="csBlocked?.unreadable"><i class="ti ti-alert-triangle me-1"></i>Certains journaux n'ont pas pu être lus : les chiffres affichés sont incomplets.</div>
               <div class="text-secondary small mt-1">Un client compte une fois par tranche : quand CrowdSec le bannit, et chaque fois qu'une de ses requêtes est refusée (journaux nginx).</div>
             </div>
           </div>

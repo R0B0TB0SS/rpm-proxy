@@ -64,7 +64,7 @@ body { background: var(--rpm-bg); color: var(--rpm-text); font-family: var(--tbl
 .navbar { background: color-mix(in oklab, var(--rpm-bg) 80%, transparent) !important; backdrop-filter: blur(12px); border-bottom: 1px solid var(--rpm-border); }
 .navbar .nav-link { color: var(--rpm-muted); font-weight: 500; }
 .navbar .nav-link:hover, .navbar .nav-item.active > .nav-link { color: var(--rpm-text); }
-.navbar-expand-md .navbar .nav-item.active::after, .navbar .nav-item.active > .nav-link::after { border-color: var(--rpm-accent) !important; }
+.navbar-expand-lg .navbar .nav-item.active::after, .navbar .nav-item.active > .nav-link::after { border-color: var(--rpm-accent) !important; }
 .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--rpm-text) !important; }
 .brand-icon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; font-weight: 700; font-size: 1.1rem; background: var(--rpm-gradient); color: #fff; box-shadow: 0 6px 18px rgba(255, 75, 43, .3); }
 .brand-title { font-size: 1.2rem; font-weight: 600; margin: 0; line-height: 1.1; }
@@ -176,14 +176,15 @@ html[data-bs-theme="light"] .alert-warning { color: #b45309; }
    (backdrop-filter crée un contexte d'empilement propre à chaque barre) */
 .page > header { position: relative; }
 .page > header.navbar { z-index: 1032; }            /* barre du haut (menu utilisateur) */
-.page > header.navbar-expand-md:not(.navbar) { z-index: 1031; } /* barre de menu (Hôtes…) */
+.page > header.navbar-expand-lg:not(.navbar) { z-index: 1031; } /* barre de menu (Hôtes…) */
 .page-wrapper { position: relative; z-index: 1; }
 .navbar .dropdown-menu { z-index: 1040; }
 /* La ligne dont le menu ⋮ est ouvert passe au-dessus des suivantes */
 tbody tr:has(> td > .dropdown > .dropdown-menu.show) { position: relative; z-index: 5; }
 /* Menu ouvert dans une carte courte (« Ajouter certificat », actions d'une seule ligne…) : la carte le laisse
    dépasser au lieu de le couper (overflow: hidden sert aux coins arrondis), et passe devant la suite de la page */
-.card:has(.dropdown-menu.show) { overflow: visible; position: relative; z-index: 6; }
+/* Menu masqué par Alpine (display: none) : la carte ne passe pas devant, sinon elle cache le bouton « Enregistrer » des fenêtres */
+.card:has(.dropdown-menu.show:not([style*="display: none"])) { overflow: visible; position: relative; z-index: 6; }
 .card:has(.dropdown-menu.show) > .card-status-top { border-top-left-radius: inherit; border-top-right-radius: inherit; }
 
 /* =============================================================================
@@ -459,8 +460,8 @@ html[data-bs-theme="light"] .tok-brace { color: #e0371b; }
   .modal-dialog, .modal-dialog.modal-lg, .modal-dialog.modal-xl { margin: 0 !important; max-width: none; width: 100%; min-height: 100%; }
   .modal-dialog.modal-sm { margin: 1rem auto !important; width: calc(100% - 2rem); min-height: 0; }
   .modal-dialog:not(.modal-sm) .modal-content { min-height: 100dvh; border-radius: 0; border: 0; }
-  .modal-dialog:not(.modal-sm) .modal-header { position: sticky; top: 0; z-index: 3; background: var(--rpm-card); }
-  .modal-dialog:not(.modal-sm) .modal-footer { position: sticky; bottom: 0; z-index: 3; background: var(--rpm-card); margin-top: auto; padding-bottom: max(.75rem, env(safe-area-inset-bottom)); }
+  .modal-dialog:not(.modal-sm) .modal-header { position: sticky; top: 0; z-index: 7; background: var(--rpm-card); }
+  .modal-dialog:not(.modal-sm) .modal-footer { position: sticky; bottom: 0; z-index: 7; background: var(--rpm-card); margin-top: auto; padding-bottom: max(.75rem, env(safe-area-inset-bottom)); }
   .modal-dialog:not(.modal-sm) .modal-content { display: flex; flex-direction: column; }
   /* Onglets des fenêtres : pastilles sur plusieurs lignes, toutes visibles (en défilement, les derniers restaient hors de l'écran) */
   .modal .nav-tabs.card-header-tabs { flex-wrap: wrap; gap: .4rem; margin: 0; border-bottom: 0; }
@@ -491,7 +492,7 @@ html[data-bs-theme="light"] .tok-brace { color: #e0371b; }
   .rpm-select-menu { max-width: calc(100vw - 16px); }
 }
 
-@media (max-width: 767.98px) {
+@media (max-width: 991.98px) {
   /* Menu replié : liens confortables au doigt */
   #navbar-menu .navbar-nav .nav-link { padding-top: .7rem; padding-bottom: .7rem; }
   #navbar-menu .dropdown-menu { position: static !important; transform: none !important; box-shadow: none; border: 0; background: transparent; padding-left: 2.2rem; animation: none; }
@@ -623,7 +624,7 @@ html[data-bs-theme="light"] { --map-p0: #d58ae6; --map-p1: #c060d6; --map-p2: #a
    coller ; la marge négative garde la même place dans l'en-tête. */
 .navbar .user-menu-link { padding: .3rem .6rem !important; margin: -.3rem -.6rem !important; border-radius: 12px; align-items: center; }
 @media (min-width: 992px) and (max-width: 1399.98px) {
-  .navbar-expand-md .nav-link-icon { display: none !important; }
+  .navbar-expand-lg .nav-link-icon { display: none !important; }
 }
 .stats-map svg { overflow: hidden; }
 .stats-map { overflow: hidden; border-radius: 8px; }

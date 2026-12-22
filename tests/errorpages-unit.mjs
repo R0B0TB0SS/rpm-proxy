@@ -72,7 +72,7 @@ check('toute la configuration : syntaxe valide', Object.entries(files).filter(([
 check('hôte proxy simple : tous les codes au niveau du serveur + locations nommées incluses', serverCodes(srv(1)).size === 12 && srv(1).includes('snippets/rpm-errors.conf;'));
 check('hôte 404 : page de RPM pour le 404', serverCodes(Object.values(files).find((v) => v.includes('Hôte 404 #20')) || '').has(404));
 check('serveur par défaut : pages de RPM', /server_name _;[\s\S]*error_page 404 @rpm_e404;[\s\S]*rpm-errors\.conf/.test(all));
-check('configuration avancée avec error_page 404 : son 404 lui reste, les autres codes à RPM', !serverCodes(srv(2)).has(404) && serverCodes(srv(2)).has(403) && serverCodes(srv(2)).size === 13);
+check('configuration avancée avec error_page 404 : son 404 lui reste, les autres codes à RPM', !serverCodes(srv(2)).has(404) && serverCodes(srv(2)).has(403) && serverCodes(srv(2)).size === 11);
 check('configuration avancée qui intercepte les erreurs du service : aucune page de RPM', serverCodes(srv(3)).size === 0);
 
 // Locations qui définissent leurs propres error_page (elles n'héritent plus de celles du serveur)

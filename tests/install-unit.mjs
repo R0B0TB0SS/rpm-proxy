@@ -55,41 +55,38 @@ ok('archivage : journal du pare-feu copié puis vidé, jamais renommé ; les aut
 });
 if (process.platform === 'linux') {
   // Faux nginx : un processus qui garde son journal ouvert et le rouvre (ou non) sur USR1
-  const reopen = (onUsr1) => {
+  const reopen = (onUsr1, acl = true) => {
     const d = fs.mkdtempSync(path.join(os.tmpdir(), 'rpm-rotate-'));
     try {
       const body = stanzas[0].body.split(/^ *postrotate\n/m)[1].split(/^ *endscript/m)[0]
         .replaceAll('/run/nginx.pid', `${d}/pid`).replaceAll('/var/log/nginx/rpm', `${d}/rpm`);
-      // chgrp simulé : le test tourne aussi sans être root
-      fs.writeFileSync(`${d}/post.sh`, `chgrp() { echo "$1" >${d}/groupe; echo "$1" >>${d}/groupes; }\n${body}`);
-      return bash(`cd "$D"; mkdir rpm; chmod 750 rpm; umask 022; echo rpm-logs >groupe
-        bash -c 'exec 9>>rpm/a.log; trap "${onUsr1}" USR1; trap "echo hup >hup; exec 9>>rpm/a.log" HUP; echo pret >pret; while :; do sleep 0.05; done' >/dev/null 2>&1 &
+      // chgrp et setfacl simulés : le test tourne aussi sans être root
+      fs.writeFileSync(`${d}/post.sh`, `chgrp() { echo "$1" >${d}/groupe; }\nsetfacl() { ${acl ? `echo "$1 $2" | sed 's#${d}/rpm##' >${d}/acl` : 'return 1'}; }\n${body}`);
+      return bash(`cd "$D"; mkdir rpm; chmod 750 rpm; umask 022; echo adm >groupe; echo sans >acl
+        bash -c 'exec 9>>rpm/a.log; trap "echo \\$(stat -c %a rpm) \\$(cat groupe acl) >vu; ${onUsr1}" USR1; trap "echo hup >hup; exec 9>>rpm/a.log" HUP; echo pret >pret; while :; do sleep 0.05; done' >/dev/null 2>&1 &
         P=$!; trap 'kill $P' EXIT; echo $P >pid; until [[ -s pret ]]; do sleep 0.05; done
         mv rpm/a.log rpm/a.log.1; touch rpm/a.log
         sh post.sh; sleep 0.3
-        echo "$(tr '\n' ' ' <groupes 2>/dev/null)|$(stat -c %a rpm) $(cat groupe)|$(readlink /proc/$P/fd/9 | sed 's#.*/##')|$(cat hup 2>/dev/null || true)"`, { D: d }).trim();
+        echo "$(cat vu)|$(echo $(stat -c %a rpm) $(cat groupe acl))|$(readlink /proc/$P/fd/9 | sed 's#.*/##')|$(cat hup 2>/dev/null || true)"`, { D: d }).trim();
     } finally {
       fs.rmSync(d, { recursive: true, force: true });
     }
   };
-  ok('archivage : journaux rouverts sans rechargement, droits du dossier jamais modifiés', () => {
-    assert.equal(reopen('exec 9>>rpm/a.log'), '|750 rpm-logs|a.log|');
+  ok('archivage : journaux rouverts sans rechargement, traversée prêtée à www-data puis retirée, RPM garde son accès', () => {
+    assert.equal(reopen('exec 9>>rpm/a.log'), '750 adm -m u:www-data:--x|750 adm -b|a.log|');
   });
-  ok('archivage : processus sans le groupe rpm-logs, dossier prêté à www-data puis rendu', () => {
-    assert.equal(reopen('grep -q www-data groupe && exec 9>>rpm/a.log'), 'www-data rpm-logs |750 rpm-logs|a.log|');
+  ok('archivage sans ACL : groupe du dossier prêté à www-data (sans lecture) puis rendu', () => {
+    assert.equal(reopen('exec 9>>rpm/a.log', false), '710 www-data sans|750 adm sans|a.log|');
   });
   ok('archivage : rechargement de secours si un processus garde l\'archive ouverte', () => {
-    assert.equal(reopen(':'), 'www-data rpm-logs |750 rpm-logs|a.log|hup');
+    assert.equal(reopen(':'), '750 adm -m u:www-data:--x|750 adm -b|a.log|hup');
   });
 }
 ok('réglages d\'archivage en 644 (sinon ignorés par logrotate)', () => {
   assert.match(script, /\nEOF\n[^\n]*\nchmod 644 \/etc\/logrotate\.d\/rpm-proxy\n/);
 });
 ok('dossier des journaux fermé aux autres utilisateurs (nginx crée ses journaux en 644)', () => {
-  assert.match(script, /chown root:rpm-logs \/var\/log\/nginx\/rpm && chmod 750 \/var\/log\/nginx\/rpm\n/);
-  // groupe créé, avec RPM et nginx dedans, avant que nginx soit rechargé
-  const grp = script.indexOf('groupadd --system rpm-logs');
-  assert.ok(grp > 0 && grp < script.indexOf('chown root:rpm-logs') && /for u in rpm-proxy www-data /.test(script));
+  assert.match(script, /chown root:adm \/var\/log\/nginx\/rpm && chmod 750 \/var\/log\/nginx\/rpm\n/);
 });
 ok('mise à jour : nginx redémarré seulement si le journal du pare-feu est déjà archivé', () => {
   const from = script.indexOf('if [[ $NGINX_FDS =~');

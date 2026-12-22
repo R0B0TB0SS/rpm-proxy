@@ -99,9 +99,10 @@ t('adresse IPv6 avec zone refusée', !cs.validIpOrCidr('fe80::1%eth0') && cs.val
   t('chemin exclu : non analysé', !on('proxy-host-42', '198.51.100.61', '/api/x', 200, 'sqlmap/1.7'));
   t('chemin exclu : pas de contournement par « .. », même encodé', on('proxy-host-42', '198.51.100.62', '/api/../x', 200, 'sqlmap/1.7')?.scenario === 'scanner-ua' && on('proxy-host-42', '198.51.100.63', '/api/%2e%2e/x', 200, 'sqlmap/1.7')?.scenario === 'scanner-ua');
   const bypass = ['/api/%3f/../../login', '/api/%253f/%2e%2e/%2e%2e/login', '/api/%2e%2e/login%ff', '/api/..;/login', '/api/%252e%252e/login', '/api/..%5clogin', '//api/x', '/api/..%20/login', '/api/..%00/login', '/api/...//login', '/api/%20../login', '/api/%25ff/%252e%252e/login', '/api/%EF%BC%8E%EF%BC%8E/login',
-    '/api/%25EF%25BC%258E%25EF%25BC%258E/login', '/api/%25c0%25ae%25c0%25ae/login', '/api/%25u002e%25u002e/login', '/api/..%C2%85/login', '/api/..%E2%80%8B/login', '/api/%C2%AD../login', '/api/..::$DATA/login', '/%2561pi/login'];
-  t('chemin exclu : pas de contournement par %3f, octet invalide, « ..; » ou double encodage', bypass.every((u, i) => on('proxy-host-42', `198.51.100.${70 + i}`, u, 200, 'sqlmap/1.7')?.scenario === 'scanner-ua'));
-  t('chemin exclu : « % » littéral et fichiers cachés acceptés', ['/api/50%25', '/api/50%2525', '/api/.well-known/x', '/api/a..b/x', '/api/a%20b', '/api/url/https%253A%252F%252Fx.fr%252Fa', '/api/v1.2...3/x', '/api/a:b'].every((u) => !on('proxy-host-42', '198.51.100.61', u, 200, 'sqlmap/1.7')));
+    '/api/%25EF%25BC%258E%25EF%25BC%258E/login', '/api/%25c0%25ae%25c0%25ae/login', '/api/%25u002e%25u002e/login', '/api/..%C2%85/login', '/api/..%E2%80%8B/login', '/api/%C2%AD../login', '/api/..::$DATA/login', '/%2561pi/login',
+    '/api/..%E2%88%95login', '/api/..%E2%81%84login', '/api/..%E2%88%96login', '/api/..%C2%A5login', '/api/%25252e%25252e%25252flogin', '/api/%25e0%2580%25ae%25e0%2580%25ae/login', '/api/..%2585/login'];
+  t('chemin exclu : pas de contournement par %3f, octet invalide, « ..; » ou double encodage', bypass.every((u, i) => on('proxy-host-42', `192.0.3.${i + 1}`, u, 200, 'sqlmap/1.7')?.scenario === 'scanner-ua'));
+  t('chemin exclu : « % » littéral et fichiers cachés acceptés', ['/api/50%25', '/api/50%2525', '/api/.well-known/x', '/api/a..b/x', '/api/a%20b', '/api/url/https%253A%252F%252Fx.fr%252Fa', '/api/v1.2...3/x', '/api/a:b', '/api/50%25abc', '/api/%25C3%25A9t%25C3%25A9', '/api/prix%C2%A5'].every((u) => !on('proxy-host-42', '198.51.100.61', u, 200, 'sqlmap/1.7')));
   t('chemin exclu : accents et paramètres acceptés', !on('proxy-host-42', '198.51.100.61', '/api/%C3%A9t%C3%A9?x=../a', 200, 'sqlmap/1.7'));
   r = null; for (let i = 0; i < 4; i++) r = r || on('proxy-host-42', '198.51.100.64', '/.env');
   t('détection exclue : fichiers sensibles ignorés, les autres détections restent', !r && (on('proxy-host-42', '198.51.100.64', SQL, 200), on('proxy-host-42', '198.51.100.64', SQL, 200))?.scenario === 'injection');
@@ -110,6 +111,19 @@ t('adresse IPv6 avec zone refusée', !cs.validIpOrCidr('fe80::1%eth0') && cs.val
   t('nginx : hôte désactivé sans refus CrowdSec, hôte normal avec la règle commune', !/rpm_deny|snippets\/crowdsec/.test(conf(41)) && /set \$rpm_block "";/.test(conf(41)) && /snippets\/crowdsec\.conf/.test(conf(43)));
   t('nginx : hôte avec exclusions, règle propre', /if \(\$rpm_deny_proxy_host_42\)/.test(conf(42)) && !/snippets\/crowdsec/.test(conf(42)));
   t('nginx : détection exclue, bouclier levé aussi', /if \(\$rpm_deny_proxy_host_44\)/.test(conf(44)));
+}
+
+// Adresses de 8 Ko faites pour ralentir les expressions de détection : l'analyse ne doit jamais figer le panel
+{
+  const heavy = ['`' + 'id'.repeat(4000), '`id'.repeat(2700), '<svg'.repeat(2000), '<svg ' + 'onloa'.repeat(1600), "'".repeat(8000), 'select '.repeat(1100), 'union '.repeat(1300), 'select from '.repeat(660), '../'.repeat(1) + 'a/'.repeat(4000), 'inc/'.repeat(2000), '%2520'.repeat(1600), '..%20'.repeat(1600), '<'.repeat(8000)];
+  const slow = heavy.map((p, i) => {
+    const t0 = performance.now();
+    for (let k = 0; k < 20; k++) cs.processLine(L(`192.0.4.${i + 1}`, `/api/x${k}?${p}`, 200), Date.now(), 'proxy-host-42');
+    for (let k = 0; k < 20; k++) cs.processLine(L(`192.0.5.${i + 1}`, `/x${k}/${p}`, 200), Date.now(), 'proxy-host-43');
+    return (performance.now() - t0) / 40;
+  });
+  t(`adresses de 8 Ko : moins de 10 ms chacune (${Math.max(...slow).toFixed(1)} ms au pire)`, Math.max(...slow) < 10);
+  t('injections toujours détectées : <svg … onload> et commande entre accents graves', ['/?a=<svg/x=1 onload=1>', '/?a=`curl x`'].every((u, i) => (cs.processLine(L(`192.0.6.${i + 1}`, u, 200), Date.now(), 'proxy-host-43'), cs.processLine(L(`192.0.6.${i + 1}`, u, 200), Date.now(), 'proxy-host-43'))?.scenario === 'injection'));
 }
 
 // Archivage quotidien : la fin de l'ancien journal est lue, puis le nouveau
@@ -140,7 +154,18 @@ t('adresse IPv6 avec zone refusée', !cs.validIpOrCidr('fe80::1%eth0') && cs.val
   cs.poll();
   fs.appendFileSync(f, l(4).slice(40));
   cs.poll();
-  t('journal vidé sur place et ligne écrite en deux fois : lue une fois', seen() - n0 === 4);
+  // Numéro de fichier réutilisé : trois archivages rapprochés avec suppression de l'archive précédente
+  const n1 = seen();
+  for (let i = 0; i < 6; i++) {
+    fs.rmSync(`${f}.1`, { force: true });
+    fs.renameSync(f, `${f}.1`);
+    fs.writeFileSync(f, l(10 + i));
+    cs.poll();
+    fs.appendFileSync(f, l(20 + i));
+    cs.poll();
+  }
+  t('archivages rapprochés : aucune ligne analysée deux fois', seen() - n1 === 12);
+  t('journal vidé sur place et ligne écrite en deux fois : lue une fois', n1 - n0 === 4);
   cs.stop();
   fs.rmSync(config.logDir, { recursive: true, force: true });
   config.logDir = before;

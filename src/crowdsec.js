@@ -29,11 +29,12 @@ const CMS = /(^|\/)(wp-login\.php|xmlrpc\.php|wp-admin\/|wp-content\/plugins\/|w
 export const IOT = /(^|\/)(shell(\/|$)|boaform\/|gponform\/|hnap1(\/|$)|setup\.cgi|goform\/|tmunblock\.cgi|currentsetting\.htm|apply\.cgi|picsdesc\.xml|ctrlt\/|dnslookup\.cgi|login\.cgi|mainfunction\.cgi|editblacklist\.cgi|stssys\.htm|device\.rsp|wanipcn\.xml|soap\.cgi|cgi-bin\/(luci|admin\.cgi|kerbynet|nobody)|mgmt\/tm\/|\.cobalt|sdk(\/|$)|evox\/|nice%20ports|bin\/(sh|bash)(\/|$)|cgi-bin\/\.%2e)/i;
 // Dossiers et fichiers internes des applications, jamais demandés directement par un vrai visiteur
 export const INTERNALS = /(^|\/)(includes?\/|inc\/[^/]*\.(php|inc)$|[^/]+\.inc(\.php)?$|app\/etc\/(local|env)\.xml|composer\.(json|lock)$|vendor\/composer\/|sites\/default\/settings\.php|configuration\.php|config\/(database|settings|parameters|config)\.(ya?ml|php|json|ini)$|install\.php|installer\/|_profiler\/|telescope\/|debug\/default\/view|info\.php|test\.php|phpinfo|\.bak$|\.old$|\.swp$|~$)/i;
+// Répétitions toujours bornées ({0,200}…) : sans limite, une adresse de 8 Ko faite exprès fige l'analyse
 const INJECTION = [
   ['sqli', /(\bunion\b[\s\S]{0,40}\bselect\b|\bselect\b[\s\S]{0,60}\bfrom\b[\s\S]{0,40}\b(information_schema|pg_catalog|sysobjects)\b|'\s*(or|and)\s*'?\d+'?\s*=\s*'?\d+|\bsleep\s*\(\s*\d+\s*\)|\bbenchmark\s*\(|\bwaitfor\s+delay\b|;\s*drop\s+table\b)/i, 'injection SQL'],
   ['traversal', /(\.\.\/){2,}|\.\.\\|%2e%2e(%2f|\/)|\/(etc\/passwd|win\.ini|boot\.ini)/i, 'traversée de répertoires'],
-  ['xss', /<\s*script\b|javascript:\s*[a-z(]|\bon(error|load|mouseover)\s*=|<\s*svg[^>]*\bonload\b/i, 'injection de script (XSS)'],
-  ['rce', /(\$\{jndi:|\$\{\$\{|;\s*(wget|curl|nc|bash|sh)\s|\|\s*(wget|curl|sh|bash)\b|`[^`]*(wget|curl|id|uname)[^`]*`|\$\((wget|curl|id|uname)\b|\/bin\/(ba)?sh\b|\bcmd(\.exe)?\s*\/c\b|base64_decode\s*\(|allow_url_include|auto_prepend_file)/i, "exécution de commande / Log4Shell"],
+  ['xss', /<\s*script\b|javascript:\s*[a-z(]|\bon(error|load|mouseover)\s*=|<\s*svg[^>]{0,500}\bonload\b/i, 'injection de script (XSS)'],
+  ['rce', /(\$\{jndi:|\$\{\$\{|;\s*(wget|curl|nc|bash|sh)\s|\|\s*(wget|curl|sh|bash)\b|`[^`]{0,200}(wget|curl|id|uname)[^`]{0,200}`|\$\((wget|curl|id|uname)\b|\/bin\/(ba)?sh\b|\bcmd(\.exe)?\s*\/c\b|base64_decode\s*\(|allow_url_include|auto_prepend_file)/i, "exécution de commande / Log4Shell"],
 ];
 export const SCANNERS = /(sqlmap|nikto|nmap|masscan|zgrab|nuclei|wpscan|dirbuster|gobuster|feroxbuster|ffuf|wfuzz|acunetix|nessus|openvas|w3af|hydra|havij|jorgee|l9explore|l9tcpid|httpx\/|nimbostratus|morfeus|zmeu|netsparker|appscan|arachni|skipfish|whatweb|xray\/|joomscan|fimap|commix|dotdotpwn)/i;
 
@@ -117,12 +118,29 @@ function hostOfSource(source) {
 }
 // Chemin exclu de l'hôte. nginx compare le chemin décodé une fois, le journal garde celui du client : l'adresse
 // brute est coupée au « ? » avant d'être décodée (« %3f » fait partie du chemin). Un chemin ambigu n'est jamais
-// exclu, sinon l'exclusion ferait échapper à la détection : octets invalides, caractères de contrôle, encodages en
-// cascade autres que de l'ASCII visible, et segments qui remontent pour au moins un serveur.
+// exclu, sinon l'exclusion ferait échapper à la détection : octets invalides, caractères de contrôle, et segments
+// qui remontent pour au moins un serveur, même après plusieurs décodages.
 const HIDDEN = /[\s\p{C}\p{Z}\p{M}\p{DI}]/gu; // espaces, contrôles, caractères invisibles
+// Séparateurs, avec les signes que Windows convertit en « / » ou « \ » : ⁄ ∕ ∖ ⧵ ⧸ ¥ ₩
+const SEPARATORS = /[/\\;?#\u2044\u2215\u2216\u29f5\u29f8\u00a5\u20a9]/;
 // Segment fait seulement de points : « .. », « ..; » (Tomcat), « .. » suivi d'espaces, de caractères invisibles ou de
 // « ::$DATA » (Windows). NFKC ramène points et barres pleine chasse à « . » et « / ».
-const climbs = (p) => p.normalize('NFKC').split(/[/\\;?#]/).some((s) => /^\.+$/.test(s.split(':')[0].replace(HIDDEN, '')));
+const climbs = (p) => p.normalize('NFKC').split(SEPARATORS).some((s) => /^\.+$/.test(s.split(':')[0].replace(HIDDEN, '')));
+// Décodage suivant, tolérant : un octet isolé (« 50%abc ») est lu en Latin-1. null : début d'une séquence UTF-8
+// surlongue (« %c0%ae » = « . » pour certains serveurs) ou « %u002e » (IIS).
+function decodeAgain(p) {
+  if (/%u[0-9a-f]{4}/i.test(p)) return null;
+  let ambiguous = false;
+  const d = p.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+    try {
+      return decodeURIComponent(run);
+    } catch {
+      if (/%(?:c[01]|e0|f[08-f])/i.test(run)) ambiguous = true;
+      return run.replace(/%(..)/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+    }
+  });
+  return ambiguous ? null : d;
+}
 function pathExcluded(c, rawUri) {
   if (!c.excludePaths.length) return false;
   let seen; // chemin tel que nginx le voit
@@ -131,15 +149,16 @@ function pathExcluded(c, rawUri) {
   } catch {
     return false;
   }
-  if (/[\0-\x1f\x7f]/.test(seen)) return false;
-  // Un service peut décoder encore (« %252e ») : chaque niveau est contrôlé. Un « % » littéral (« 50%25 ») est accepté.
-  for (let p = seen, i = 0; ; i++) {
-    if (i === 5 || climbs(p) || /%(?:[01][0-9a-f]|7f|[89a-f][0-9a-f]|u[0-9a-f]{4})/i.test(p)) return false;
-    const d = p.replace(/%([2-7][0-9a-f])/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
-    if (d === p) break;
+  if (!c.excludePaths.some((x) => seen.startsWith(x))) return false;
+  // Un service peut décoder encore (« %252e ») : chaque niveau est contrôlé, cinq au plus
+  for (let p = seen, i = 0; i < 5; i++) {
+    if (/[\0-\x1f\x7f]/.test(p) || climbs(p)) return false;
+    const d = decodeAgain(p);
+    if (d === p) return true;
+    if (d === null) return false;
     p = d;
   }
-  return c.excludePaths.some((x) => seen.startsWith(x));
+  return false;
 }
 const data = () => store.data.crowdsec;
 
@@ -540,6 +559,8 @@ export function poll() {
       // Archivage : la fin de l'ancien journal reste à lire
       t.old.push({ ino: t.ino, offset: t.offset, rest: t.rest, until: Date.now() + OLD_MS });
       Object.assign(t, { ino: st.ino, offset: 0, rest: '' });
+      // Numéro d'une archive déjà supprimée, repris par le nouveau journal : l'ancien suivi le lirait une seconde fois
+      t.old = t.old.filter((o) => o.ino !== st.ino);
     } else if (st.size < t.offset) Object.assign(t, { offset: 0, rest: '' }); // vidé sur place
     if (t.old.length) {
       const archives = [];
