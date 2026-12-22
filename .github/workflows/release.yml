@@ -1,0 +1,33 @@
+# Publication automatique d'une version de RPM.
+# La branche « release » ne contient que l'archive déjà signée (la clé privée ne vient jamais sur GitHub),
+# release.json (version + commit de main) et notes.md (nouveautés du CHANGELOG).
+# À chaque envoi sur cette branche, GitHub crée l'étiquette vX.Y.Z sur le commit indiqué et la release,
+# avec l'archive en pièce jointe : le panel RPM la voit ensuite dans Paramètres → Mise à jour.
+name: Publier la release
+on:
+  push:
+    branches: [release]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Créer la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ ! -f release.json ]; then echo "Aucune version à publier"; exit 0; fi
+          V=$(jq -r .version release.json)
+          C=$(jq -r .commit release.json)
+          [[ $V =~ ^[0-9]+\.[0-9]+\.[0-9]+[a-z]?$ ]] || { echo "version invalide : $V"; exit 1; }
+          [[ $C =~ ^[0-9a-f]{40}$ ]] || { echo "commit invalide : $C"; exit 1; }
+          F="rpm-proxy-$V.tar.gz"
+          test -f "$F" || { echo "$F absent"; exit 1; }
+          if gh release view "v$V" >/dev/null 2>&1; then
+            echo "La release v$V existe déjà : rien à faire"
+            exit 0
+          fi
+          gh release create "v$V" "$F" --target "$C" --title "RPM $V" --notes-file notes.md --latest
