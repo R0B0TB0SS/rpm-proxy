@@ -50,7 +50,9 @@ node tests/echo-upstream.mjs > /tmp/e2e/echo.log 2>&1 &
 start_rpm
 PW=$(grep 'Mot de passe' $DATA/initial-admin.txt | cut -d' ' -f5)
 J=/tmp/e2e/admin.jar
-api() { if [[ -n ${3:-} ]]; then curl -s -b $J -c $J -H "content-type: application/json" -X "$1" "$ADMIN$2" -d "$3"; else curl -s -b $J -c $J -X "$1" "$ADMIN$2"; fi; [[ $1 == GET ]] || sleep 0.4; }
+api() { if [[ -n ${3:-} ]]; then curl -s -b $J -c $J -H "content-type: application/json" -X "$1" "$ADMIN$2" -d "$3"; else curl -s -b $J -c $J -X "$1" "$ADMIN$2"; fi; [[ $1 == GET ]] || sleep "${API_PAUSE:-0.1}"; }
+# Attend qu une condition devienne vraie (10 s au plus, ou $2) au lieu d une pause fixe ; le contrôle qui suit tranche
+attends() { local fin=$((SECONDS+${2:-10})); until eval "$1"; do (( SECONDS < fin )) || return 1; sleep 0.2; done; }
 
 echo "== Administration locale"
 check "connexion admin locale" '[[ $(api POST /api/auth/login "{\"email\":\"admin@example.com\",\"password\":\"$PW\"}") == *ok* ]]'
@@ -316,7 +318,7 @@ check "2 fichiers sensibles demandés → client bloqué (403)" 'waitcode 403'
 check "décision enregistrée avec la raison, autres clients non touchés" '{ [[ $(cs "j.decisions.filter(d=>d.ip===\"$EXT\").map(d=>d.scenario+\"|\"+d.reason+\"|\"+/\\.env/.test(d.detail)).join()") == "sensitive-files|Fichiers sensibles|true" ]]; } && { [[ $(curl -s -o /dev/null -w "%{http_code}" $R http://open.test.lan/ok) == 200 ]]; }'
 check "nginx : adresse dans la liste de blocage (HTTP et streams)" 'grep -q "$EXT 1;" $NG/crowdsec/bans.conf && grep -q "deny $EXT;" $NG/crowdsec/stream-deny.conf && grep -q "crowdsec/stream-deny.conf" $NG/stream/*.conf'
 check "panel refusé au client bloqué" '[[ $(curl -s -o /dev/null -w "%{http_code}" http://$EXT:8081/api/auth/status) == 403 ]]'
-for i in 1 2 3; do curl -s -o /dev/null $RX http://open.test.lan/encore-$i; done; sleep 2.5
+for i in 1 2 3; do curl -s -o /dev/null $RX http://open.test.lan/encore-$i; done; attends '[[ $(cs "j.decisions.find(d=>d.ip===\"$EXT\")?.blocked") -ge 3 ]]'
 check "requêtes refusées comptées, pays des clients bloqués calculé" '{ [[ $(cs "j.decisions.find(d=>d.ip===\"$EXT\").blocked") -ge 3 ]]; } && { [[ $(cs "j.stats.countries.length>0 && j.stats.active>=1") == true ]]; }'
 DID=$(cs "j.decisions.find(d=>d.ip===\"$EXT\").id")
 api DELETE /api/crowdsec/decisions/$DID >/dev/null
@@ -329,7 +331,7 @@ curl -s -o /dev/null $R -A "Mozilla/5.0 (compatible; nikto/2.5)" http://open.tes
 check "réseau local jamais bloqué (même avec un outil d attaque)" '[[ $(curl -s -o /dev/null -w "%{http_code}" $R http://open.test.lan/ok) == 200 && $(cs "j.decisions.some(d=>d.ip===\"127.0.0.1\")") == false ]]'
 curl -s -o /dev/null $RX -A "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)" http://open.test.lan/introuvable-1
 check "robot d indexation annoncé : navigation normale acceptée" '[[ $(curl -s -o /dev/null -w "%{http_code}" $RX http://open.test.lan/ok) == 200 ]]'
-check "blocage manuel d une plage et indéfini (-1 seulement)" '{ [[ $(api POST /api/crowdsec/decisions "{\"ip\":\"203.0.113.0/24\",\"minutes\":60,\"reason\":\"test\"}") == *"Blocage manuel"* ]] && sleep 2.5 && grep -q "203.0.113.0/24 1;" $NG/crowdsec/bans.conf; } && { [[ $(api POST /api/crowdsec/decisions "{\"ip\":\"198.51.100.77\",\"minutes\":-1,\"reason\":\"test\"}") == *"Blocage manuel"* ]] && [[ $(api GET /api/crowdsec) == *"\"ip\":\"198.51.100.77\""*"9999-12-31"* ]] && sleep 2.5 && grep -q "198.51.100.77 1;" $NG/crowdsec/bans.conf; } && { [[ $(api POST /api/crowdsec/decisions "{\"ip\":\"198.51.100.78\",\"minutes\":-5}") == *"Durée invalide"* ]]; }'
+check "blocage manuel d une plage et indéfini (-1 seulement)" '{ [[ $(api POST /api/crowdsec/decisions "{\"ip\":\"203.0.113.0/24\",\"minutes\":60,\"reason\":\"test\"}") == *"Blocage manuel"* ]] && attends "grep -q \"203.0.113.0/24 1;\" $NG/crowdsec/bans.conf"; } && { [[ $(api POST /api/crowdsec/decisions "{\"ip\":\"198.51.100.77\",\"minutes\":-1,\"reason\":\"test\"}") == *"Blocage manuel"* ]] && [[ $(api GET /api/crowdsec) == *"\"ip\":\"198.51.100.77\""*"9999-12-31"* ]] && attends "grep -q \"198.51.100.77 1;\" $NG/crowdsec/bans.conf"; } && { [[ $(api POST /api/crowdsec/decisions "{\"ip\":\"198.51.100.78\",\"minutes\":-5}") == *"Durée invalide"* ]]; }'
 check "blocage manuel : sa propre adresse, adresse ou liste blanche invalide refusées" '{ [[ $(api POST /api/crowdsec/decisions "{\"ip\":\"127.0.0.1\"}") == *"propre adresse"* ]]; } && { [[ $(api POST /api/crowdsec/decisions "{\"ip\":\"1.2.3.4; rm\"}") == *invalide* ]]; } && { [[ $(api PUT /api/crowdsec/settings "{\"whitelist\":\"pas-une-ip\"}") == *invalide* ]]; }'
 api PUT /api/crowdsec/settings '{"mode":"simulation"}' >/dev/null
 curl -s -o /dev/null $RX -A "sqlmap/1.8" http://open.test.lan/ ; sleep 2.5
@@ -482,9 +484,9 @@ api PUT /api/crowdsec/settings '{"customBlocklists":[{"name":"Liste de test","ur
 for i in $(seq 1 40); do [[ $(api GET /api/crowdsec | grep -o '"count":2') ]] && grep -q "45.83.64.10 1;" $NG/crowdsec/bans.conf 2>/dev/null && break; sleep 0.5; done; sleep 1
 check "liste téléchargée : adresses locales/réservées écartées (2 entrées)" '[[ $(api GET /api/crowdsec | grep -o "\"label\":\"Liste de test\"[^}]*\"count\":[0-9]*" | grep -o "count\":[0-9]*") == "count\":2" ]]'
 check "liste de blocage : appliquée (HTTP, panel, streams), exceptions locales prioritaires" '{ grep -q "45.83.64.10 1;" $NG/crowdsec/bans.conf && grep -q "10.0.0.0/8 0;" $NG/crowdsec/bans.conf && ! grep -q "198.51.100.0/24 1;" $NG/crowdsec/bans.conf; } && { [[ $(from $BL open.test.lan /x) == 403 && $(from $BE open.test.lan /x) == 200 ]]; } && { [[ $(curl -s -o /dev/null -w "%{http_code}" --interface $BL http://$BL:8081/api/auth/status) == 403 ]]; } && { grep -q "deny 45.83.64.10;" $NG/crowdsec/stream-deny.conf; }'
-sleep 2.5
+attends '[[ $(api GET /api/crowdsec | grep -o "\"label\":\"Liste de test\"[^}]*\"blocked\":[0-9]*" | grep -o "[0-9]*$") -ge 1 ]]'
 check "requêtes refusées par la liste comptées" '[[ $(api GET /api/crowdsec | grep -o "\"label\":\"Liste de test\"[^}]*\"blocked\":[0-9]*" | grep -o "[0-9]*$") -ge 1 ]]'
-from $BL open.test.lan /y >/dev/null; sleep 2.5
+from $BL open.test.lan /y >/dev/null; attends '[[ $(api GET /api/crowdsec) == *"\"scenario\":\"blocklist\""*"\"blocked\":2"* ]]'
 check "historique : requêtes de la liste regroupées (adresse, liste, compteur)" '[[ $(api GET /api/crowdsec) == *"\"ip\":\"$BL\",\"country\":"*"\"scenario\":\"blocklist\""*"Liste communautaire : Liste de test"*"\"status\":\"listed\""*"\"blocked\":2"* ]]'
 check "historique : une seule entrée par adresse et par liste" '[[ $(api GET /api/crowdsec | grep -o "\"scenario\":\"blocklist\"" | wc -l) == 1 ]]'
 check "historique : listes absentes des statistiques de détection" '[[ $(api GET /api/crowdsec) != *"\"scenarios\":{"*"\"blocklist\":"*"},\"decisions\""* ]]'
@@ -638,9 +640,11 @@ SQLI="/page?id=1%27%20OR%20%271%27%3D%271"; XSS="/?q=%3Cscript%3Ealert(1)%3C%2Fs
 check "module disponible (ModSecurity + CRS)" '[[ $(api GET /api/waf/global) == *"\"available\":true"* ]]'
 api POST /api/proxy-hosts '{"domains":"waf.test.lan","forwardHost":"127.0.0.1","forwardPort":9000,"waf":{"mode":"block"}}' >/dev/null
 WID=$(hid waf.test.lan)
-check "WAF blocage : requête normale servie, attaques refusées, alertes lues" '{ [[ $(lanr waf.test.lan "/page?q=bonjour") == 200 ]]; } && { [[ $(lanr waf.test.lan "$SQLI") == 403 && $(lanr waf.test.lan "$XSS") == 403 && $(lanr waf.test.lan "/?f=../../../../etc/passwd") == 403 ]]; } && { sleep 4; [[ $(api GET "/api/waf?host=$WID") == *"\"blocked\":true"*"\"id\":\"942100\""* ]]; }'
+waf_bloque() { [[ $(api GET "/api/waf?host=$WID") == *"\"blocked\":true"*"\"id\":\"942100\""* ]]; }
+waf_signale() { [[ $(api GET "/api/waf?host=$WID") == *"\"status\":200"* ]]; }
+check "WAF blocage : requête normale servie, attaques refusées, alertes lues" '{ [[ $(lanr waf.test.lan "/page?q=bonjour") == 200 ]]; } && { [[ $(lanr waf.test.lan "$SQLI") == 403 && $(lanr waf.test.lan "$XSS") == 403 && $(lanr waf.test.lan "/?f=../../../../etc/passwd") == 403 ]]; } && attends waf_bloque'
 api PUT /api/proxy-hosts/$WID '{"domains":"waf.test.lan","forwardHost":"127.0.0.1","forwardPort":9000,"waf":{"mode":"detect"}}' >/dev/null
-check "surveillance : attaque servie mais signalée" '[[ $(lanr waf.test.lan "$SQLI&s=2") == 200 ]] && sleep 4 && [[ $(api GET "/api/waf?host=$WID") == *"\"status\":200"* ]]'
+check "surveillance : attaque servie mais signalée" '[[ $(lanr waf.test.lan "$SQLI&s=2") == 200 ]] && attends waf_signale'
 api PUT /api/proxy-hosts/$WID '{"domains":"waf.test.lan","forwardHost":"127.0.0.1","forwardPort":9000,"waf":{"mode":"block","excludePaths":"/api/"}}' >/dev/null
 check "chemin non analysé" '[[ $(lanr waf.test.lan "/api/x?id=1%27%20OR%20%271%27%3D%271") == 200 && $(lanr waf.test.lan "$SQLI") == 403 ]]'
 check "exclusion d une règle depuis une alerte, numéro invalide refusé" '{ [[ $(api POST /api/proxy-hosts/$WID/waf/exclude "{\"ruleId\":\"941100\"}") == *"941100"* ]] && grep -q "ctl:ruleRemoveById=941100" $NG/proxy_host/$WID.conf; } && { [[ $(api POST /api/proxy-hosts/$WID/waf/exclude "{\"ruleId\":\"1;Include /etc\"}") == *"invalide"* ]] && [[ $(api PUT /api/proxy-hosts/$WID "{\"domains\":\"waf.test.lan\",\"forwardHost\":\"127.0.0.1\",\"forwardPort\":9000,\"waf\":{\"mode\":\"block\",\"excludeRules\":\"942100 abc\"}}") == *"invalide"* ]]; }'
@@ -669,7 +673,8 @@ FB3=$(node -e "console.log(encodeURIComponent(JSON.stringify([{field:'host',op:'
 check "exclure les requêtes bloquées : seule la requête servie reste" '[[ $(api GET "/api/dashboard/stats?range=24h&filters=$FB3") == *"\"requests\":1,"*"\"blocked\":0"* ]]'
 check "filtre Blocage : valeur inconnue ignorée" '[[ $(api GET "/api/dashboard/stats?range=24h&filters=$(node -e "console.log(encodeURIComponent(JSON.stringify([{field:\"block\",op:\"eq\",value:\"x\"}])))")") == *"\"filters\":[]"* ]]'
 check "domaine inconnu fermé (444) : compté « Hôte inconnu »" 'node --input-type=module -e "import { parseLine } from \"./src/stats.js\"; process.exit(parseLine(\"[12/Dec/2026:21:00:00 +0100] - 444 - GET http x \\\"/boaform/admin\\\" [Client 200.81.182.50] [Length 0] [Gzip -] [Sent-to -] \\\"-\\\" \\\"-\\\"\").block === \"unknown\" ? 0 : 1)"'
-check "en direct : requête bloquée marquée" 'sleep 2.5; [[ $(api GET /api/live) == *"\"block\":\"crowdsec\""* ]]'
+live_bloque() { [[ $(api GET /api/live) == *"\"block\":\"crowdsec\""* ]]; }
+check "en direct : requête bloquée marquée" 'attends live_bloque'
 api DELETE /api/crowdsec/decisions/$BDID >/dev/null; api DELETE /api/proxy-hosts/$BLK >/dev/null; sleep 1
 
 echo "== Pages d erreur, anti-hotlinking, bande passante (par hôte)"
@@ -767,6 +772,17 @@ api POST /api/lockdown '{"active":false}' >/dev/null
 check "urgence désactivée : extérieur de nouveau servi, audit" '[[ $(curl -s -o /dev/null -w "%{http_code}" --interface $FR $RF http://feat.test.lan/) == 200 ]] && [[ $(api GET /api/audit) == *"mode urgence désactivé"*"mode urgence activé"* ]]'
 check "urgence automatique : réglages validés" '[[ $(api PUT /api/lockdown/settings "{\"factor\":1}") == *"Multiplicateur"* && $(api PUT /api/lockdown/settings "{\"enabled\":true,\"factor\":8,\"minutes\":60}") == *"\"factor\":8"* ]]'
 
+echo "== Expiration programmée d un hôte (échéance contrôlée plus loin : le délai minimal d une minute s écoule pendant les contrôles suivants)"
+# Champ d un objet de l API (évite de confondre « enabled » avec celui d un réglage imbriqué)
+fld() { api GET "/api/$1" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s)[process.argv[1]] ?? ''))" "$2"; }
+idof() { api GET "/api/$1" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const x=JSON.parse(s).find(h=>(h.domains||[]).includes(process.argv[1])||String(h.incomingPort)===process.argv[1]);console.log(x?x.id:'')})" "$2"; }
+api POST /api/proxy-hosts '{"domains":"exp.test.lan","forwardHost":"127.0.0.1","forwardPort":9000}' >/dev/null
+EXPID=$(idof proxy-hosts exp.test.lan)
+check "expiration : date passée ou invalide refusée" '[[ $(api POST /api/proxy-hosts/$EXPID/schedule "{\"disableAt\":\"2020-01-01T00:00:00Z\"}") == *"déjà passée"* && $(api POST /api/proxy-hosts/$EXPID/schedule "{\"disableAt\":\"demain\"}") == *invalide* ]]'
+EXPAT=$(node -e 'console.log(new Date(Date.now()+63e3).toISOString())')
+check "expiration programmée enregistrée (API), journal d audit" '[[ $(api POST /api/proxy-hosts/$EXPID/schedule "{\"disableAt\":\"$EXPAT\"}") == *"\"disableAt\":\"${EXPAT%Z}"* && $(api GET /api/audit) == *"hôte proxy : désactivation programmée"* && $(curl -s $R --resolve exp.test.lan:80:127.0.0.1 http://exp.test.lan/e) == *"\"path\":\"/e\""* ]]'
+check "modification sans le champ (ancien client) : date conservée" 'api PUT /api/proxy-hosts/$EXPID "{\"domains\":\"exp.test.lan\",\"forwardHost\":\"127.0.0.1\",\"forwardPort\":9000}" >/dev/null && [[ $(api GET /api/proxy-hosts/$EXPID) == *"\"disableAt\":\"${EXPAT%Z}"* ]]'
+
 echo "== Surveillance Certificate Transparency"
 PUB=$(node -e "const fs=require('fs'),c=require('crypto');const f=require('child_process').execSync('ls $LE/live/*/fullchain.pem | head -1').toString().trim();const p=fs.readFileSync(f,'utf8').match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/)[0];console.log(c.createHash('sha256').update(new c.X509Certificate(p).publicKey.export({type:'spki',format:'der'})).digest('hex'))")
 # Vérification sans domaine public (terminée sans attente) : ne doit pas figer les vérifications suivantes
@@ -809,26 +825,17 @@ check "ancienne option « cache des ressources » reprise" '[[ $(api POST /api/p
 echo "== Navigateurs, systèmes, appareils et visiteurs en direct"
 for i in 1 2 3; do curl -s -o /dev/null $R -A "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0" http://open.test.lan/ff-$i; done
 curl -s -o /dev/null $R -A "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1" http://open.test.lan/iphone
-sleep 2.5
+attends '[[ $(api GET /api/live) == *"\"path\":\"/iphone\""* ]]'
 stb() { api GET "/api/dashboard/stats?range=24h&fresh=1&filters=$(node -e 'console.log(encodeURIComponent(process.argv[1]))' "$1")" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);console.log(eval(process.argv[1]))})" "$2"; }
 check "navigateurs, systèmes et appareils classés" '[[ $(stb "[]" "[j.browsers.some(b=>b.name===\"Firefox\"),j.oses.some(o=>o.name===\"iOS\"),j.devices.some(d=>d.name===\"Téléphone\")].join()") == "true,true,true" ]]'
 check "filtres navigateur (Firefox) et appareil (Téléphone → iOS)" '{ [[ $(stb "[{\"field\":\"browser\",\"op\":\"eq\",\"value\":\"Firefox\"}]" "j.totals.requests") == 3 ]]; } && { [[ $(stb "[{\"field\":\"device\",\"op\":\"eq\",\"value\":\"Téléphone\"}]" "j.oses.map(o=>o.name).join()") == iOS ]]; }'
 check "taux de cache par hôte" '[[ $(stb "[{\"field\":\"host\",\"op\":\"eq\",\"value\":\"proxy-host-$CHID\"}]" "(j.hosts.find(h=>h.label===\"cache.test.lan\")||{}).cacheHit>=1") == true ]]'
 check "en direct : dernière minute, accessible en lecture seule" '{ [[ $(api GET /api/live | node -e "let s=\"\";process.stdin.on(\"data\",d=>s+=d).on(\"end\",()=>{const j=JSON.parse(s);console.log(j.requests1m>=4 && j.perSecond.length===120 && j.recent.some(r=>r.browser===\"Firefox\" && r.host===\"open.test.lan\"))})") == true ]]; } && { [[ $(as $JM GET /api/live) == 200 ]]; }'
-curl -s -o /dev/null $R http://open.test.lan/api/live; curl -s -o /dev/null $R "http://open.test.lan/api/live?x=1"; curl -s -o /dev/null $R http://open.test.lan/api/lives; sleep 2.5
+curl -s -o /dev/null $R http://open.test.lan/api/live; curl -s -o /dev/null $R "http://open.test.lan/api/live?x=1"; curl -s -o /dev/null $R http://open.test.lan/api/lives; attends '[[ $(api GET /api/live) == *"\"path\":\"/api/lives\""* ]]'
 check "en direct : rafraîchissement /api/live masqué, autres chemins montrés" '[[ $(api GET /api/live | node -e "let s=\"\";process.stdin.on(\"data\",d=>s+=d).on(\"end\",()=>{const r=JSON.parse(s).recent;console.log(r.some(x=>x.path===\"/api/lives\") && !r.some(x=>/^\\/api\\/live(\\?|$)/.test(x.path)))})") == true ]]'
 
-echo "== Expiration programmée, routage SNI, ligne de commande, pics par hôte (0.7.15)"
+echo "== Routage SNI, ligne de commande, pics par hôte (0.7.15)"
 cli() { env RPM_DATA_DIR=$DATA RPM_ADMIN_PORT=8081 node src/cli.js "$@"; }
-# Champ d un objet de l API (évite de confondre « enabled » avec celui d un réglage imbriqué)
-fld() { api GET "/api/$1" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s)[process.argv[1]] ?? ''))" "$2"; }
-idof() { api GET "/api/$1" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const x=JSON.parse(s).find(h=>(h.domains||[]).includes(process.argv[1])||String(h.incomingPort)===process.argv[1]);console.log(x?x.id:'')})" "$2"; }
-api POST /api/proxy-hosts '{"domains":"exp.test.lan","forwardHost":"127.0.0.1","forwardPort":9000}' >/dev/null
-EXPID=$(idof proxy-hosts exp.test.lan)
-check "expiration : date passée ou invalide refusée" '[[ $(api POST /api/proxy-hosts/$EXPID/schedule "{\"disableAt\":\"2020-01-01T00:00:00Z\"}") == *"déjà passée"* && $(api POST /api/proxy-hosts/$EXPID/schedule "{\"disableAt\":\"demain\"}") == *invalide* ]]'
-EXPAT=$(node -e 'console.log(new Date(Date.now()+63e3).toISOString())')
-check "expiration programmée enregistrée (API), journal d audit" '[[ $(api POST /api/proxy-hosts/$EXPID/schedule "{\"disableAt\":\"$EXPAT\"}") == *"\"disableAt\":\"${EXPAT%Z}"* && $(api GET /api/audit) == *"hôte proxy : désactivation programmée"* && $(curl -s $R --resolve exp.test.lan:80:127.0.0.1 http://exp.test.lan/e) == *"\"path\":\"/e\""* ]]'
-check "modification sans le champ (ancien client) : date conservée" 'api PUT /api/proxy-hosts/$EXPID "{\"domains\":\"exp.test.lan\",\"forwardHost\":\"127.0.0.1\",\"forwardPort\":9000}" >/dev/null && [[ $(api GET /api/proxy-hosts/$EXPID) == *"\"disableAt\":\"${EXPAT%Z}"* ]]'
 
 # Routage SNI : trois services TLS qui gèrent eux-mêmes leur certificat
 for n in a b c; do openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout /tmp/e2e/sni-$n.key -out /tmp/e2e/sni-$n.crt -days 2 -subj "/CN=$n.sni.lan" 2>/dev/null; done
