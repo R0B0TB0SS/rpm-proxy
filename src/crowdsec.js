@@ -85,7 +85,8 @@ function ipToBig(ip) {
 export function validIpOrCidr(s) {
   const [ip, prefix, extra] = String(s).trim().split('/');
   const fam = net.isIP(ip);
-  return !!fam && extra === undefined && (prefix === undefined || (/^\d{1,3}$/.test(prefix) && Number(prefix) <= (fam === 6 ? 128 : 32)));
+  // « fe80::1%eth0 » : valide pour Node, refusé par nginx
+  return !!fam && !ip.includes('%') && extra === undefined && (prefix === undefined || (/^\d{1,3}$/.test(prefix) && Number(prefix) <= (fam === 6 ? 128 : 32)));
 }
 
 export function ipInCidr(ip, cidr) {
@@ -114,9 +115,25 @@ function hostOfSource(source) {
   const m = /^(proxy-host|redirection-host|dead-host)-(\d+)$/.exec(source || '');
   return m ? (store.data[HOST_KEYS[m[1]]] || []).find((h) => h.id === Number(m[2])) : null;
 }
-// Chemin exclu de l'hôte. nginx compare le chemin normalisé, le journal garde celui du client : un chemin
-// qui remonte (« /api/../.env ») n'est jamais exclu, sinon l'exclusion servirait à échapper à la détection.
-const pathExcluded = (c, p) => !/(^|[/\\])\.\.?([/\\]|$)/.test(p) && c.excludePaths.some((x) => p.startsWith(x));
+// Chemin exclu de l'hôte. nginx compare le chemin normalisé, le journal garde celui du client : l'adresse brute
+// est coupée au « ? » avant d'être décodée (« %3f » fait partie du chemin). Un chemin indécodable ou qui remonte
+// (« /api/../login », « ..; » de Tomcat) n'est jamais exclu, sinon l'exclusion ferait échapper à la détection.
+function pathExcluded(c, rawUri) {
+  if (!c.excludePaths.length) return false;
+  let p = rawUri.split('?')[0].replace(/\\x([0-9a-f]{2})/gi, '%$1');
+  for (let i = 0; ; i++) {
+    let d;
+    try {
+      d = decodeURIComponent(p);
+    } catch {
+      return false;
+    }
+    if (d === p) break;
+    if (i === 4) return false; // encodé en cascade
+    p = d;
+  }
+  return !/(^|[/\\])\.\.?([/\\;?#]|$)/.test(p) && c.excludePaths.some((x) => p.startsWith(x));
+}
 const data = () => store.data.crowdsec;
 
 function isExempt(ip) {
@@ -264,7 +281,7 @@ export function processLine(line, now = Date.now(), source = null) {
   }
   const uri = decode(e.uri);
   const pathOnly = uri.split('?')[0];
-  if (pathExcluded(hc, pathOnly)) return null;
+  if (pathExcluded(hc, e.uri)) return null;
   const bot = botStatus(e.ip, e.ua);
   if (bot?.status === 'verified') return null;
   const st = stateOf(e.ip);
@@ -341,20 +358,30 @@ function describe(t, e) {
 let dirty = false;
 let applyTimer = null;
 let applyFn = async () => {};
-export function setApplier(fn) {
+let retryMs = 30e3;
+let retrying = false;
+export function setApplier(fn, { retry = 30e3 } = {}) {
   applyFn = fn;
+  retryMs = retry;
 }
 
-function scheduleApply() {
-  if (applyTimer) return;
+function scheduleApply(delay = 1500, isRetry = false) {
+  if (applyTimer) {
+    if (!retrying || isRetry) return;
+    clearTimeout(applyTimer); // nouveau blocage : sans attendre le prochain essai
+  }
+  retrying = isRetry;
   applyTimer = setTimeout(async () => {
     applyTimer = null;
     try {
       await applyFn();
     } catch (err) {
       console.error('[rpm-proxy] CrowdSec : application des blocages impossible :', err.message);
+      // Configuration refusée un moment (nom de serveur qui ne se résout plus…) : sans nouvel essai, le client
+      // détecté resterait servi jusqu'au prochain changement
+      scheduleApply(retryMs, true);
     }
-  }, 1500);
+  }, delay);
   applyTimer.unref?.();
 }
 

@@ -281,15 +281,14 @@ cat > /etc/logrotate.d/rpm-proxy <<'EOF'
     postrotate
         # Réouverture des journaux (USR1) sans recharger la configuration : un rechargement est refusé dès qu'un
         # nom de serveur ne se résout plus, et nginx écrirait encore dans l'archive, que CrowdSec ne lit pas.
-        # Les processus www-data doivent traverser le dossier : ouvert le temps du signal (751), après avoir
-        # retiré aux autres utilisateurs l'accès à chaque fichier.
+        # Les processus www-data doivent traverser le dossier : son groupe devient www-data (sans lecture) le temps
+        # du signal, puis redevient adm. Les autres utilisateurs n'y ont accès à aucun moment.
         [ -s /run/nginx.pid ] || exit 0
         dir=/var/log/nginx/rpm
         archived() { ls -l /proc/[0-9]*/fd 2>/dev/null | grep '^l-wx' | grep -v modsec_audit | grep -q -- "-> $dir/.*\.log[.-]"; }
-        find "$dir" -type f -perm /007 -exec chmod o= {} +
-        trap 'chmod 750 "$dir"' EXIT
+        trap 'chgrp adm "$dir"; chmod 750 "$dir"' EXIT
         trap 'exit 1' HUP INT TERM
-        chmod 751 "$dir"
+        chmod 710 "$dir" && chgrp www-data "$dir"
         kill -USR1 "$(cat /run/nginx.pid)"
         n=0
         while sleep 0.2; archived && [ $n -lt 25 ]; do n=$((n+1)); done

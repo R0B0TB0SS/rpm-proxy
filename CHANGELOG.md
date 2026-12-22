@@ -4,6 +4,7 @@
 
 - **Onglet CrowdSec dans chaque hôte** (proxy, redirection et 404) : activez ou désactivez la protection pour cet hôte, et ajoutez des exclusions. Une adresse exclue n'est jamais analysée ni bloquée sur cet hôte, un chemin exclu n'est plus analysé, et chaque type de détection peut être désactivé séparément. Les hôtes existants restent protégés comme avant.
 - CrowdSec, trafic en direct et détection des pics : les nouvelles requêtes restent vues après l'archivage quotidien des journaux, même quand le nom d'un serveur derrière RPM ne se résout plus à ce moment-là. L'archivage ne recharge plus la configuration de nginx.
+- CrowdSec : si nginx refuse la configuration au moment d'un bannissement, RPM réessaie toutes les 30 secondes. Avant, le client restait servi jusqu'au prochain changement.
 - Pare-feu applicatif : une alerte écrite dans les secondes qui précèdent l'archivage apparaît maintenant dans le panel.
 - Installation : l'archivage des journaux fonctionne aussi sur un système aux droits par défaut trop ouverts, où il était ignoré.
 

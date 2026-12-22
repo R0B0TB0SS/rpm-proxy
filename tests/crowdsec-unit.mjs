@@ -65,6 +65,21 @@ r = null; for (let i = 0; i < 6; i++) r = r || cs.processLine(L('203.0.113.86', 
 t('vrai site : /includes/ servi normalement (200) → jamais bloqué', !r);
 t('wp-includes servi normalement : non concerné', !cs.processLine(D('203.0.113.87', '/wp-includes/js/jquery.js', 200), Date.now(), 'proxy-host-1'));
 
+t('adresse IPv6 avec zone refusée', !cs.validIpOrCidr('fe80::1%eth0') && cs.validIpOrCidr('fe80::1'));
+// Configuration refusée par nginx : nouvel essai, sans attendre un autre blocage
+{
+  let calls = 0;
+  const wait = (ms) => new Promise((res) => { setTimeout(res, ms); });
+  const log = console.error;
+  console.error = () => {};
+  cs.setApplier(async () => { if (++calls === 1) throw new Error('refusé'); }, { retry: 100 });
+  cs.decide({ ip: '198.51.100.90', scenario: 'manual', reason: 'test', origin: 'manual', minutes: 5 });
+  await wait(2200);
+  console.error = log;
+  t('application refusée : réessayée une fois, puis plus après le succès', calls === 2);
+  cs.setApplier(async () => {});
+}
+
 // Réglages CrowdSec par hôte
 {
   store.data.proxyHosts = [
@@ -83,6 +98,9 @@ t('wp-includes servi normalement : non concerné', !cs.processLine(D('203.0.113.
   t('adresse exclue sur l\'hôte seulement', !on('proxy-host-42', '203.0.113.130', '/', 200, 'sqlmap/1.7') && on('proxy-host-43', '203.0.113.130', '/', 200, 'sqlmap/1.7')?.scenario === 'scanner-ua');
   t('chemin exclu : non analysé', !on('proxy-host-42', '198.51.100.61', '/api/x', 200, 'sqlmap/1.7'));
   t('chemin exclu : pas de contournement par « .. », même encodé', on('proxy-host-42', '198.51.100.62', '/api/../x', 200, 'sqlmap/1.7')?.scenario === 'scanner-ua' && on('proxy-host-42', '198.51.100.63', '/api/%2e%2e/x', 200, 'sqlmap/1.7')?.scenario === 'scanner-ua');
+  const bypass = ['/api/%3f/../../login', '/api/%253f/%2e%2e/%2e%2e/login', '/api/%2e%2e/login%ff', '/api/..;/login', '/api/%252e%252e/login', '/api/..%5clogin', '//api/x'];
+  t('chemin exclu : pas de contournement par %3f, octet invalide, « ..; » ou double encodage', bypass.every((u, i) => on('proxy-host-42', `198.51.100.${70 + i}`, u, 200, 'sqlmap/1.7')?.scenario === 'scanner-ua'));
+  t('chemin exclu : accents et paramètres acceptés', !on('proxy-host-42', '198.51.100.61', '/api/%C3%A9t%C3%A9?x=../a', 200, 'sqlmap/1.7'));
   r = null; for (let i = 0; i < 4; i++) r = r || on('proxy-host-42', '198.51.100.64', '/.env');
   t('détection exclue : fichiers sensibles ignorés, les autres détections restent', !r && (on('proxy-host-42', '198.51.100.64', SQL, 200), on('proxy-host-42', '198.51.100.64', SQL, 200))?.scenario === 'injection');
   const nginx = await import('../src/nginx.js');
