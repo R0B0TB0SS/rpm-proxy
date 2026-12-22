@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'rpm-stats-'));
 process.env.RPM_DATA_DIR = path.join(base, 'data');
@@ -162,23 +163,65 @@ await check('suggestions : tous les hôtes configurés, pas seulement les plus a
   });
 }
 
-// Archivage quotidien : dossier fermé à RPM un court instant (accès refusé simulé, le test pouvant tourner en root)
-await check('journaux illisibles un instant : nouvel essai, jamais 0 requête', async () => {
+// Accès refusé (simulé, le test pouvant tourner en root) : signalé, et jamais gardé en cache
+await check('dossier des journaux refusé : signalé, puis relu dès que l\'accès revient', async () => {
   const real = fs.readdirSync;
   const expected = (await stats.getStats('24h', { fresh: true })).totals.requests;
-  let n = 0;
   fs.readdirSync = (dir, ...a) => {
-    if (dir === process.env.RPM_LOG_DIR && ++n <= 2) throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+    if (dir === process.env.RPM_LOG_DIR) throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
     return real(dir, ...a);
   };
   try {
     const r = await stats.getStats('24h', { fresh: true });
-    assert.ok(expected > 0);
-    assert.ok(Math.abs(r.totals.requests - expected) <= 1);
-    assert.equal(n, 3);
+    assert.equal(r.unreadable, 'dir');
+    assert.equal((await stats.blockedClients('24h')).unreadable, 'dir');
   } finally {
     fs.readdirSync = real;
   }
+  const r = await stats.getStats('24h'); // sans « fresh »
+  assert.equal(r.unreadable, null);
+  assert.ok(Math.abs(r.totals.requests - expected) <= 1);
+});
+
+await check('journal renommé pendant la lecture : tout est relu, rien en double', async () => {
+  const real = fs.openSync;
+  const expected = (await stats.getStats('24h', { fresh: true })).totals.requests;
+  const f = path.join(process.env.RPM_LOG_DIR, 'proxy-host-2_access.log');
+  let done = false;
+  fs.openSync = (file, ...a) => {
+    if (!done && file === f) {
+      done = true;
+      fs.renameSync(f, `${f}.1`);
+      fs.writeFileSync(f, '');
+    }
+    return real(file, ...a);
+  };
+  try {
+    const r = await stats.getStats('24h', { fresh: true });
+    assert.ok(done);
+    assert.ok(Math.abs(r.totals.requests - expected) <= 1, `${r.totals.requests} au lieu de ${expected}`);
+  } finally {
+    fs.openSync = real;
+  }
+});
+
+await check('archive en cours de compression : comptée une fois ; archive abîmée : signalée, le reste est lu', async () => {
+  const expected = (await stats.getStats('24h', { fresh: true })).totals.requests;
+  const f = path.join(process.env.RPM_LOG_DIR, 'proxy-host-2_access.log.1');
+  const gz = zlib.gzipSync(fs.readFileSync(f));
+  fs.writeFileSync(`${f}.gz`, gz);
+  let r = await stats.getStats('24h', { fresh: true });
+  assert.ok(Math.abs(r.totals.requests - expected) <= 1);
+  assert.equal(r.unreadable, null);
+  fs.rmSync(f);
+  fs.writeFileSync(`${f}.gz`, 'pas une archive');
+  r = await stats.getStats('24h', { fresh: true });
+  assert.equal(r.unreadable, 'file');
+  assert.ok(Math.abs(r.totals.requests - (expected - 2)) <= 1);
+  fs.writeFileSync(`${f}.gz`, gz);
+  r = await stats.getStats('24h', { fresh: true });
+  assert.equal(r.unreadable, null);
+  assert.ok(Math.abs(r.totals.requests - expected) <= 1);
 });
 
 console.log(`Résultat : ${ok} réussis, ${ko} échoués`);

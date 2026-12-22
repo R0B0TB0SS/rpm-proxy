@@ -12,7 +12,8 @@ HELPER=${HELPER:-0}; RESTORE=
 NG=$DATA/nginx; ACME=$DATA/acme; LE=/tmp/e2e-le; SOCK=/run/rpm-helper-e2e.sock
 [[ $HELPER == 1 ]] && { NG=/etc/nginx/rpm-e2e; ACME=/tmp/e2e-acme; }
 export FAKE_CERTBOT_LOG=/tmp/e2e-certbot.log
-ENVV="RPM_EXPIRY_CHECK_MS=2000 RPM_HOST_SURGE_MIN_HISTORY=0 RPM_CT_API=http://127.0.0.1:9000/ct RPM_DATA_DIR=$DATA RPM_LOG_DIR=$RPM_LOG_DIR RPM_ADMIN_PORT=8081 RPM_ALLOW_INSECURE_OIDC=1 RPM_GEO_URL=http://127.0.0.1:9000/dbip-{ym}.csv.gz RPM_CERTBOT_BIN=$PWD/tests/fake-certbot.mjs RPM_LETSENCRYPT_DIR=$LE RPM_ACME_WEBROOT=$ACME"
+# RPM_TRUST_LOCAL_IPS=0 : les adresses « externes » ajoutées à lo ne deviennent pas de confiance en cours de test
+ENVV="RPM_TRUST_LOCAL_IPS=0 RPM_EXPIRY_CHECK_MS=2000 RPM_HOST_SURGE_MIN_HISTORY=0 RPM_CT_API=http://127.0.0.1:9000/ct RPM_DATA_DIR=$DATA RPM_LOG_DIR=$RPM_LOG_DIR RPM_ADMIN_PORT=8081 RPM_ALLOW_INSECURE_OIDC=1 RPM_GEO_URL=http://127.0.0.1:9000/dbip-{ym}.csv.gz RPM_CERTBOT_BIN=$PWD/tests/fake-certbot.mjs RPM_LETSENCRYPT_DIR=$LE RPM_ACME_WEBROOT=$ACME"
 [[ $HELPER == 1 ]] && ENVV="$ENVV RPM_NGINX_DIR=$NG RPM_HELPER_SOCKET=$SOCK"
 start_rpm() {
   if [[ $HELPER == 1 ]]; then runuser -u rpm-proxy -- env $ENVV node src/index.js serve >> /tmp/e2e/rpm-proxy.log 2>&1 &
@@ -410,6 +411,7 @@ check "hôte protégé par Authentik (sans config à écrire)" '[[ $(api POST /a
 check "Authentik intégré : redirection, utilisateur transmis, chemin exclu public" '{ [[ $(curl -s -o /dev/null -w "%{redirect_url}" $RS http://sso.test.lan/page) == "http://sso.test.lan/outpost.goauthentik.io/start?rd=http://sso.test.lan/page" ]]; } && { [[ $(curl -s $RS -b "ak_session=ok" http://sso.test.lan/page) == *"x-authentik-username\":\"robotboss\""* ]]; } && { [[ $(curl -s $RS http://sso.test.lan/public/app.json) == *"\"path\":\"/public/app.json\""* ]]; }'
 check "Authelia : page de connexion puis Remote-User transmis" '{ SID=$(api GET /api/proxy-hosts | node -e "let s=\"\";process.stdin.on(\"data\",d=>s+=d).on(\"end\",()=>{console.log(JSON.parse(s).find(h=>h.domains[0]===\"sso.test.lan\").id)})"); api PUT /api/proxy-hosts/$SID "{\"domains\":\"sso.test.lan\",\"forwardHost\":\"127.0.0.1\",\"forwardPort\":9000,\"forwardAuth\":{\"enabled\":true,\"provider\":\"authelia\",\"url\":\"http://127.0.0.1:9000\"}}" >/dev/null; [[ $(curl -s -o /dev/null -w "%{redirect_url}" $RS http://sso.test.lan/x) == "https://auth.example.org/?rd=http%3A%2F%2Fsso.test.lan%2Fx" ]]; } && { [[ $(curl -s $RS -b "authelia_session=ok" http://sso.test.lan/x) == *"remote-user\":\"robotboss\""* ]]; }'
 check "SSO intégré : location / personnalisé ou adresse invalide refusés" '{ [[ $(api POST /api/proxy-hosts "{\"domains\":\"sso2.test.lan\",\"forwardHost\":\"127.0.0.1\",\"forwardPort\":9000,\"advancedConfig\":\"location / { return 200; }\",\"forwardAuth\":{\"enabled\":true,\"url\":\"http://127.0.0.1:9000\"}}") == *"location /"* ]]; } && { [[ $(api POST /api/proxy-hosts "{\"domains\":\"sso3.test.lan\",\"forwardHost\":\"127.0.0.1\",\"forwardPort\":9000,\"forwardAuth\":{\"enabled\":true,\"url\":\"http://x;evil\"}}") == *invalide* ]]; }'
+check "adresse invalide ou trop longue : 400 et 414, jamais 500" '[[ $(curl -s -o /dev/null -w "%{http_code}" $RS http://sso.test.lan/a%00b) == 400 && $(curl -s -o /dev/null -w "%{http_code}" $RS "http://sso.test.lan/$(head -c 9000 /dev/zero | tr "\0" a)") == 414 ]]'
 
 echo "== Blocage par pays (GeoIP)"
 BE=81.246.0.10; FR=90.0.0.10; BL=45.83.64.10; PR=91.0.0.20

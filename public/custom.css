@@ -462,9 +462,11 @@ html[data-bs-theme="light"] .tok-brace { color: #e0371b; }
   .modal-dialog:not(.modal-sm) .modal-header { position: sticky; top: 0; z-index: 3; background: var(--rpm-card); }
   .modal-dialog:not(.modal-sm) .modal-footer { position: sticky; bottom: 0; z-index: 3; background: var(--rpm-card); margin-top: auto; padding-bottom: max(.75rem, env(safe-area-inset-bottom)); }
   .modal-dialog:not(.modal-sm) .modal-content { display: flex; flex-direction: column; }
-  .modal .nav-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  .modal .nav-tabs::-webkit-scrollbar { display: none; }
-  .modal .nav-tabs .nav-link { white-space: nowrap; }
+  /* Onglets des fenêtres : pastilles sur plusieurs lignes, toutes visibles (en défilement, les derniers restaient hors de l'écran) */
+  .modal .nav-tabs.card-header-tabs { flex-wrap: wrap; gap: .4rem; margin: 0; border-bottom: 0; }
+  .modal .nav-tabs .nav-item { margin: 0 !important; }
+  .modal .nav-tabs .nav-link { white-space: nowrap; margin: 0; min-height: 2.25rem; padding: .35rem .75rem; border: 1px solid var(--rpm-border) !important; border-radius: 999px; }
+  .modal .nav-tabs .nav-link.active { border-color: var(--rpm-accent) !important; }
   .modal-body .row > [class*="col-sm-"] { flex: 0 0 100%; max-width: 100%; }
   .switch-tile { padding: .9rem 1rem; }
 
@@ -633,12 +635,6 @@ body.ro .w { display: none !important; }
 .tab-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--rpm-accent); margin-left: .35rem; vertical-align: middle; }
 .country-chip { display: inline-flex; align-items: center; gap: .1rem; background: var(--rpm-card); border: 1px solid var(--rpm-border); color: var(--rpm-text); font-weight: 500; padding: .2rem .45rem; }
 .country-chip .cc-badge { min-width: auto; padding: 0 .25rem; }
-/* Onglets des fenêtres : défilement horizontal sur petit écran plutôt qu'un retour à la ligne */
-@media (max-width: 575.98px) {
-  .modal .card-header-tabs { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
-  .modal .card-header-tabs::-webkit-scrollbar { display: none; }
-  .modal .card-header-tabs .nav-link { white-space: nowrap; padding-left: .7rem; padding-right: .7rem; }
-}
 .country-menu .dropdown-item { display: flex; align-items: center; }
 .country-menu .dropdown-item b { color: var(--rpm-text); font-weight: 700; }
 .country-menu .dropdown-item.active, .country-menu .dropdown-item:active { background: var(--rpm-hover); color: var(--rpm-text); }

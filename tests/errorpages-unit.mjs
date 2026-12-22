@@ -54,7 +54,7 @@ const locBlock = (text, spec) => {
 };
 
 // Les pages
-check('14 codes couverts', RPM_ERROR_CODES.length === 14 && [400, 401, 403, 404, 429, 502, 503, 504].every((c) => RPM_ERROR_CODES.includes(c)));
+check('12 codes couverts, sans 400 ni 414 (adresse vide : nginx répondrait 500)', RPM_ERROR_CODES.length === 12 && ![400, 414].some((c) => RPM_ERROR_CODES.includes(c)) && [401, 403, 404, 429, 502, 503, 504].every((c) => RPM_ERROR_CODES.includes(c)));
 check('pages : code, titre, thème RPM, sans script ni ressource externe', RPM_ERROR_CODES.every((c) => {
   const h = errorPageHtml(c);
   return h.includes(`<p class="code">${c}</p>`) && h.includes('#ff4b2b') && h.includes('#ff416c') && !/<script|src=|url\((?!#)|https?:/i.test(h) && !h.includes('$');
@@ -63,13 +63,13 @@ check('403 : texte en français et en anglais, lien vers l\'accueil', errorPageH
 
 // Fichier des locations nommées
 const snip = files['snippets/rpm-errors.conf'] || '';
-check('snippet : une location nommée par code, code d\'origine conservé (return 200 + error_page sans « = »)', RPM_ERROR_CODES.every((c) => snip.includes(`location @rpm_e${c} {`)) && (snip.match(/return 200 '/g) || []).length === 14);
+check('snippet : une location nommée par code, code d\'origine conservé (return 200 + error_page sans « = »)', RPM_ERROR_CODES.every((c) => snip.includes(`location @rpm_e${c} {`)) && (snip.match(/return 200 '/g) || []).length === 12);
 check('snippet : syntaxe nginx valide', parse(snip).errors.length === 0);
 check('toute la configuration acceptée par le contrôle de sécurité (nginxguard)', checkFiles(files, { include: ['/var/lib/rpm-proxy/nginx', '/etc/nginx'], log: ['/var/log/nginx/rpm', '/var/log/nginx'], file: ['/var/lib/rpm-proxy/nginx', '/etc/letsencrypt', '/etc/ssl', '/etc/nginx'], modsec: ['/etc/modsecurity'], cache: ['/var/cache/nginx'], live: path.join(dir, 'nginx') }).filter((e) => !/hors des dossiers autorisés/.test(e)).length === 0);
 check('toute la configuration : syntaxe valide', Object.entries(files).filter(([k]) => k.endsWith('.conf')).every(([, v]) => parse(v).errors.length === 0));
 
 // Serveurs
-check('hôte proxy simple : tous les codes au niveau du serveur + locations nommées incluses', serverCodes(srv(1)).size === 14 && srv(1).includes('snippets/rpm-errors.conf;'));
+check('hôte proxy simple : tous les codes au niveau du serveur + locations nommées incluses', serverCodes(srv(1)).size === 12 && srv(1).includes('snippets/rpm-errors.conf;'));
 check('hôte 404 : page de RPM pour le 404', serverCodes(Object.values(files).find((v) => v.includes('Hôte 404 #20')) || '').has(404));
 check('serveur par défaut : pages de RPM', /server_name _;[\s\S]*error_page 404 @rpm_e404;[\s\S]*rpm-errors\.conf/.test(all));
 check('configuration avancée avec error_page 404 : son 404 lui reste, les autres codes à RPM', !serverCodes(srv(2)).has(404) && serverCodes(srv(2)).has(403) && serverCodes(srv(2)).size === 13);
@@ -91,7 +91,7 @@ check('location personnalisée avec son error_page : ses codes lui restent, les 
 check('pare-feu applicatif disponible (simulé)', nginxCaps().waf === true);
 check('hôte avec pare-feu en blocage : aucune page de RPM (serveur ni location), son refus @rpm_denied conservé', serverCodes(srv(9)).size === 0 && !/@rpm_e\d/.test(srv(9)) && srv(9).includes('error_page 403 = @rpm_denied;'));
 check('hôte avec pare-feu en surveillance : aucune page de RPM', serverCodes(srv(10)).size === 0 && !/@rpm_e\d/.test(srv(10)));
-check('hôtes sans pare-feu : pages de RPM inchangées', serverCodes(srv(1)).size === 14);
+check('hôtes sans pare-feu : pages de RPM inchangées', serverCodes(srv(1)).size === 12);
 
 // Lecture des error_page existants
 check('lecture des codes error_page', [...errorPageCodesIn('error_page 500 502 =200 /x;\nlocation / { error_page 404 @y; }')].sort().join() === '404,500,502');

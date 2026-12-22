@@ -98,9 +98,10 @@ t('adresse IPv6 avec zone refusée', !cs.validIpOrCidr('fe80::1%eth0') && cs.val
   t('adresse exclue sur l\'hôte seulement', !on('proxy-host-42', '203.0.113.130', '/', 200, 'sqlmap/1.7') && on('proxy-host-43', '203.0.113.130', '/', 200, 'sqlmap/1.7')?.scenario === 'scanner-ua');
   t('chemin exclu : non analysé', !on('proxy-host-42', '198.51.100.61', '/api/x', 200, 'sqlmap/1.7'));
   t('chemin exclu : pas de contournement par « .. », même encodé', on('proxy-host-42', '198.51.100.62', '/api/../x', 200, 'sqlmap/1.7')?.scenario === 'scanner-ua' && on('proxy-host-42', '198.51.100.63', '/api/%2e%2e/x', 200, 'sqlmap/1.7')?.scenario === 'scanner-ua');
-  const bypass = ['/api/%3f/../../login', '/api/%253f/%2e%2e/%2e%2e/login', '/api/%2e%2e/login%ff', '/api/..;/login', '/api/%252e%252e/login', '/api/..%5clogin', '//api/x', '/api/..%20/login', '/api/..%00/login', '/api/...//login', '/api/%20../login', '/api/%25ff/%252e%252e/login', '/api/%EF%BC%8E%EF%BC%8E/login'];
+  const bypass = ['/api/%3f/../../login', '/api/%253f/%2e%2e/%2e%2e/login', '/api/%2e%2e/login%ff', '/api/..;/login', '/api/%252e%252e/login', '/api/..%5clogin', '//api/x', '/api/..%20/login', '/api/..%00/login', '/api/...//login', '/api/%20../login', '/api/%25ff/%252e%252e/login', '/api/%EF%BC%8E%EF%BC%8E/login',
+    '/api/%25EF%25BC%258E%25EF%25BC%258E/login', '/api/%25c0%25ae%25c0%25ae/login', '/api/%25u002e%25u002e/login', '/api/..%C2%85/login', '/api/..%E2%80%8B/login', '/api/%C2%AD../login', '/api/..::$DATA/login', '/%2561pi/login'];
   t('chemin exclu : pas de contournement par %3f, octet invalide, « ..; » ou double encodage', bypass.every((u, i) => on('proxy-host-42', `198.51.100.${70 + i}`, u, 200, 'sqlmap/1.7')?.scenario === 'scanner-ua'));
-  t('chemin exclu : « % » littéral et fichiers cachés acceptés', ['/api/50%25', '/api/50%2525', '/api/.well-known/x', '/api/a..b/x'].every((u) => !on('proxy-host-42', '198.51.100.61', u, 200, 'sqlmap/1.7')));
+  t('chemin exclu : « % » littéral et fichiers cachés acceptés', ['/api/50%25', '/api/50%2525', '/api/.well-known/x', '/api/a..b/x', '/api/a%20b', '/api/url/https%253A%252F%252Fx.fr%252Fa', '/api/v1.2...3/x', '/api/a:b'].every((u) => !on('proxy-host-42', '198.51.100.61', u, 200, 'sqlmap/1.7')));
   t('chemin exclu : accents et paramètres acceptés', !on('proxy-host-42', '198.51.100.61', '/api/%C3%A9t%C3%A9?x=../a', 200, 'sqlmap/1.7'));
   r = null; for (let i = 0; i < 4; i++) r = r || on('proxy-host-42', '198.51.100.64', '/.env');
   t('détection exclue : fichiers sensibles ignorés, les autres détections restent', !r && (on('proxy-host-42', '198.51.100.64', SQL, 200), on('proxy-host-42', '198.51.100.64', SQL, 200))?.scenario === 'injection');
@@ -109,6 +110,40 @@ t('adresse IPv6 avec zone refusée', !cs.validIpOrCidr('fe80::1%eth0') && cs.val
   t('nginx : hôte désactivé sans refus CrowdSec, hôte normal avec la règle commune', !/rpm_deny|snippets\/crowdsec/.test(conf(41)) && /set \$rpm_block "";/.test(conf(41)) && /snippets\/crowdsec\.conf/.test(conf(43)));
   t('nginx : hôte avec exclusions, règle propre', /if \(\$rpm_deny_proxy_host_42\)/.test(conf(42)) && !/snippets\/crowdsec/.test(conf(42)));
   t('nginx : détection exclue, bouclier levé aussi', /if \(\$rpm_deny_proxy_host_44\)/.test(conf(44)));
+}
+
+// Archivage quotidien : la fin de l'ancien journal est lue, puis le nouveau
+{
+  const { config } = await import('../src/config.js');
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const os = await import('node:os');
+  const before = config.logDir;
+  config.logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rpm-tail-'));
+  const f = path.join(config.logDir, 'proxy-host-43_access.log');
+  const seen = () => cs.status().processed;
+  const l = (i) => `${L('192.0.2.95', `/p${i}`, 200)}\n`;
+  fs.writeFileSync(f, l(0));
+  cs.start(); // l'historique n'est pas relu
+  const n0 = seen();
+  fs.appendFileSync(f, l(1));
+  fs.renameSync(f, `${f}.1`);
+  fs.writeFileSync(f, l(2));
+  cs.poll();
+  t('archivage : dernières lignes de l\'ancien journal et nouveau journal analysés', seen() - n0 === 2);
+  fs.appendFileSync(`${f}.1`, l(3)); // nginx n'a pas encore rouvert ses journaux
+  cs.poll();
+  cs.poll();
+  t('archivage : lignes écrites dans l\'archive juste après, analysées une seule fois', seen() - n0 === 3);
+  fs.truncateSync(f);
+  fs.appendFileSync(f, l(4).slice(0, 40));
+  cs.poll();
+  fs.appendFileSync(f, l(4).slice(40));
+  cs.poll();
+  t('journal vidé sur place et ligne écrite en deux fois : lue une fois', seen() - n0 === 4);
+  cs.stop();
+  fs.rmSync(config.logDir, { recursive: true, force: true });
+  config.logDir = before;
 }
 
 // Listes communautaires dans les statistiques de l'onglet (carte bicolore : clients par source et par pays)

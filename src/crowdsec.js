@@ -115,29 +115,31 @@ function hostOfSource(source) {
   const m = /^(proxy-host|redirection-host|dead-host)-(\d+)$/.exec(source || '');
   return m ? (store.data[HOST_KEYS[m[1]]] || []).find((h) => h.id === Number(m[2])) : null;
 }
-// Chemin exclu de l'hôte. nginx compare le chemin normalisé, le journal garde celui du client : l'adresse brute
-// est coupée au « ? » avant d'être décodée (« %3f » fait partie du chemin). Un chemin indécodable, avec un
-// caractère de contrôle ou qui remonte (« /api/../login », « ..; » de Tomcat, « .. » suivi d'espaces ou de points
-// sous Windows) n'est jamais exclu, sinon l'exclusion ferait échapper à la détection.
-const DOTS = /(^|[/\\])\s*\.[.\s]*([/\\;?#]|$)/;
+// Chemin exclu de l'hôte. nginx compare le chemin décodé une fois, le journal garde celui du client : l'adresse
+// brute est coupée au « ? » avant d'être décodée (« %3f » fait partie du chemin). Un chemin ambigu n'est jamais
+// exclu, sinon l'exclusion ferait échapper à la détection : octets invalides, caractères de contrôle, encodages en
+// cascade autres que de l'ASCII visible, et segments qui remontent pour au moins un serveur.
+const HIDDEN = /[\s\p{C}\p{Z}\p{M}\p{DI}]/gu; // espaces, contrôles, caractères invisibles
+// Segment fait seulement de points : « .. », « ..; » (Tomcat), « .. » suivi d'espaces, de caractères invisibles ou de
+// « ::$DATA » (Windows). NFKC ramène points et barres pleine chasse à « . » et « / ».
+const climbs = (p) => p.normalize('NFKC').split(/[/\\;?#]/).some((s) => /^\.+$/.test(s.split(':')[0].replace(HIDDEN, '')));
 function pathExcluded(c, rawUri) {
   if (!c.excludePaths.length) return false;
-  let p;
+  let seen; // chemin tel que nginx le voit
   try {
-    p = decodeURIComponent(rawUri.split('?')[0].replace(/\\x([0-9a-f]{2})/gi, '%$1'));
+    seen = decodeURIComponent(rawUri.split('?')[0].replace(/\\x([0-9a-f]{2})/gi, '%$1'));
   } catch {
     return false;
   }
-  // Encodages en cascade (%252e) : un « % » littéral (« 50%25 ») reste accepté
-  for (let i = 0; ; i++) {
-    const d = p.replace(/%([0-7][0-9a-f])/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
+  if (/[\0-\x1f\x7f]/.test(seen)) return false;
+  // Un service peut décoder encore (« %252e ») : chaque niveau est contrôlé. Un « % » littéral (« 50%25 ») est accepté.
+  for (let p = seen, i = 0; ; i++) {
+    if (i === 5 || climbs(p) || /%(?:[01][0-9a-f]|7f|[89a-f][0-9a-f]|u[0-9a-f]{4})/i.test(p)) return false;
+    const d = p.replace(/%([2-7][0-9a-f])/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
     if (d === p) break;
-    if (i === 4) return false;
     p = d;
   }
-  // NFKC : points et barres obliques pleine chasse (U+FF0E, U+FF0F) ramenés à « . » et « / »
-  if (/[\0-\x1f\x7f]/.test(p) || DOTS.test(p) || DOTS.test(p.normalize('NFKC'))) return false;
-  return c.excludePaths.some((x) => p.startsWith(x));
+  return c.excludePaths.some((x) => seen.startsWith(x));
 }
 const data = () => store.data.crowdsec;
 
@@ -476,16 +478,51 @@ export function bannedList() {
 }
 
 // ------------------------- Lecture continue des journaux --------------------
-const tails = new Map(); // fichier -> { ino, offset, rest }
+const tails = new Map(); // fichier -> { ino, offset, rest, old: [{ ino, offset, rest, until }] }
+const OLD_MS = 60e3; // nginx écrit encore un instant dans le journal archivé, jusqu'à ce qu'il rouvre ses journaux
+const MAX_READ = 8 * 1024 * 1024;
 let first = true;
 
-function poll() {
-  let files = [];
+// Lignes complètes ajoutées à un journal depuis la dernière lecture
+function newLines(file, t, size) {
+  if (size <= t.offset) return [];
+  const buf = Buffer.alloc(Math.min(size - t.offset, MAX_READ));
+  let fd;
+  let n = 0;
   try {
-    files = fs.readdirSync(config.logDir).filter((f) => ACCESS.test(f));
+    fd = fs.openSync(file, 'r');
+    // Fichier renommé entre-temps : ce n'est plus le même journal, il sera lu au prochain passage
+    if (fs.fstatSync(fd).ino !== t.ino) return [];
+    n = fs.readSync(fd, buf, 0, buf.length, t.offset);
+  } catch {
+    return [];
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+  t.offset += n;
+  const lines = (t.rest + buf.toString('utf8', 0, n)).split('\n');
+  t.rest = lines.pop();
+  return lines;
+}
+
+function analyse(lines, key) {
+  for (const l of lines) {
+    if (!l) continue;
+    live.record(l, key); // visiteurs en direct
+    lockdown.record(l); // détection des pics de trafic (mode urgence automatique)
+    hostsurge.record(l, key); // pics de trafic par hôte
+    processLine(l, Date.now(), key);
+  }
+}
+
+export function poll() {
+  let names = [];
+  try {
+    names = fs.readdirSync(config.logDir);
   } catch {
     return;
   }
+  const files = names.filter((f) => ACCESS.test(f));
   stats.files = files.length;
   for (const f of files) {
     const file = path.join(config.logDir, f);
@@ -495,33 +532,34 @@ function poll() {
     } catch {
       continue;
     }
+    const key = ACCESS.exec(f)[1];
     let t = tails.get(file);
     // Au démarrage, on part de la fin (l'historique a déjà été vu) ; un nouveau fichier est lu entier
-    if (!t) tails.set(file, (t = { ino: st.ino, offset: first ? st.size : 0, rest: '' }));
-    if (st.ino !== t.ino || st.size < t.offset) Object.assign(t, { ino: st.ino, offset: 0, rest: '' }); // rotation
-    if (st.size === t.offset) continue;
-    const len = Math.min(st.size - t.offset, 8 * 1024 * 1024);
-    const buf = Buffer.alloc(len);
-    let fd;
-    try {
-      fd = fs.openSync(file, 'r');
-      fs.readSync(fd, buf, 0, len, t.offset);
-    } catch {
-      continue;
-    } finally {
-      if (fd !== undefined) fs.closeSync(fd);
+    if (!t) tails.set(file, (t = { ino: st.ino, offset: first ? st.size : 0, rest: '', old: [] }));
+    if (st.ino !== t.ino) {
+      // Archivage : la fin de l'ancien journal reste à lire
+      t.old.push({ ino: t.ino, offset: t.offset, rest: t.rest, until: Date.now() + OLD_MS });
+      Object.assign(t, { ino: st.ino, offset: 0, rest: '' });
+    } else if (st.size < t.offset) Object.assign(t, { offset: 0, rest: '' }); // vidé sur place
+    if (t.old.length) {
+      const archives = [];
+      for (const n of names) {
+        if (n === f || !n.startsWith(f) || n.endsWith('.gz')) continue;
+        const a = path.join(config.logDir, n);
+        try {
+          const s = fs.statSync(a);
+          archives.push({ file: a, ino: s.ino, size: s.size });
+        } catch {
+          /* renommé entre-temps : retrouvé au prochain passage */
+        }
+      }
+      t.old = t.old.filter((o) => {
+        const a = archives.find((x) => x.ino === o.ino);
+        if (a) analyse(newLines(a.file, o, a.size), key);
+        return Date.now() < o.until || (a && o.offset < a.size && Date.now() < o.until + 10 * OLD_MS);
+      });
     }
-    t.offset += len;
-    const lines = (t.rest + buf.toString('utf8')).split('\n');
-    t.rest = lines.pop();
-    const key = ACCESS.exec(f)[1];
-    for (const l of lines) {
-      if (!l) continue;
-      live.record(l, key); // visiteurs en direct
-      lockdown.record(l); // détection des pics de trafic (mode urgence automatique)
-      hostsurge.record(l, key); // pics de trafic par hôte
-      processLine(l, Date.now(), key);
-    }
+    analyse(newLines(file, t, st.size), key);
   }
   first = false;
 }

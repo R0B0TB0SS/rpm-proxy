@@ -8,16 +8,16 @@
 
 const ICON = '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff4b2b"/><stop offset="1" stop-color="#ff416c"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="16" fill="url(#g)"/><path d="M23 47V17h10.5a8.5 8.5 0 0 1 0 17H23M32 34l10 13" fill="none" stroke="#fff" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
+// 400 et 414 n'y sont pas : nginx les renvoie souvent avant d'avoir lu l'adresse (« %00 », adresse trop longue), et une
+// location nommée répond alors 500 au lieu du vrai code. Ces deux erreurs gardent la page de nginx.
 // action : « home » (lien vers l'accueil du site) ou « retry » (recharger la page)
 export const ERROR_PAGES = {
-  400: { title: 'Requête invalide', text: 'Le serveur n\'a pas pu comprendre la requête envoyée par votre navigateur.', en: 'Bad request', action: 'home' },
   401: { title: 'Authentification requise', text: 'Cette page est protégée. Identifiez-vous pour y accéder.', en: 'Authentication required', action: 'retry' },
   403: { title: 'Accès refusé', text: 'Vous n\'avez pas l\'autorisation d\'accéder à cette page.', en: 'Access denied', action: 'home' },
   404: { title: 'Page introuvable', text: 'La page demandée n\'existe pas ou a été déplacée.', en: 'Page not found', action: 'home' },
   405: { title: 'Méthode non autorisée', text: 'Cette action n\'est pas acceptée par cette adresse.', en: 'Method not allowed', action: 'home' },
   408: { title: 'Délai dépassé', text: 'Votre navigateur a mis trop de temps à envoyer la requête.', en: 'Request timeout', action: 'retry' },
   413: { title: 'Contenu trop volumineux', text: 'Le fichier ou les données envoyés dépassent la taille autorisée.', en: 'Payload too large', action: 'home' },
-  414: { title: 'Adresse trop longue', text: 'L\'adresse demandée est trop longue pour être traitée.', en: 'URI too long', action: 'home' },
   429: { title: 'Trop de requêtes', text: 'Vous avez envoyé trop de requêtes en peu de temps. Patientez un instant, puis réessayez.', en: 'Too many requests', action: 'retry' },
   500: { title: 'Erreur interne', text: 'Le serveur a rencontré une erreur. Réessayez dans quelques instants.', en: 'Internal server error', action: 'retry' },
   501: { title: 'Non pris en charge', text: 'Cette fonction n\'est pas prise en charge par le serveur.', en: 'Not implemented', action: 'home' },

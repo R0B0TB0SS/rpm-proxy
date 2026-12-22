@@ -129,24 +129,20 @@ function dict() {
 }
 
 // ------------------------- Lecture des journaux -------------------------
-// Pendant l'archivage quotidien, le dossier des journaux est fermé à RPM un court instant (0,3 s, 5 s au plus :
-// deploy/install.sh) : nouvel essai, au lieu d'afficher 0 requête jusqu'à la fin du cache.
-const DENIED_WAIT_MS = 300;
+// Archivage quotidien : un journal renommé pendant la lecture serait compté deux fois ou oublié, on recommence.
 async function loadDataset(range) {
   let ds;
-  let fileRetry = false;
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 4; i++) {
     ds = await readDataset(range);
-    // Un seul fichier illisible : un seul nouvel essai (droits du fichier, sans rapport avec l'archivage)
-    if (!ds.denied || (ds.denied === 'file' && fileRetry)) break;
-    if (ds.denied === 'file') fileRetry = true;
-    await new Promise((r) => { setTimeout(r, DENIED_WAIT_MS); });
+    if (!ds.moved) break;
+    await new Promise((r) => { setTimeout(r, 300); });
   }
   return ds;
 }
 
 async function readDataset(range) {
-  let denied = null; // accès refusé : 'dir' (dossier) ou 'file' (un journal)
+  let unreadable = null; // 'dir' (dossier refusé) ou 'file' (un journal illisible ou abîmé) : signalé dans le panel
+  let moved = false; // journaux renommés pendant la lecture
   const now = Date.now();
   const starts = bucketStarts(range, now);
   // Fenêtre glissante exacte pour les totaux et les classements (24 h, 7 ou 30 jours avant maintenant).
@@ -179,43 +175,54 @@ async function readDataset(range) {
     files = fs.readdirSync(config.logDir);
   } catch (e) {
     // Dossier absent : aucune statistique
-    if (e.code === 'EACCES') denied = 'dir';
+    if (e.code !== 'ENOENT') unreadable = 'dir';
   }
   const selected = [];
   for (const f of files) {
     const m = FILE.exec(f);
     if (!m) continue;
+    // Archive en cours de compression : l'original est encore là, il ne compte qu'une fois
+    if (m[5] && files.includes(f.slice(0, -3))) continue;
     const file = path.join(config.logDir, f);
     let st;
     try {
       st = fs.statSync(file);
     } catch (e) {
-      if (e.code === 'EACCES') denied = 'file';
+      if (e.code === 'ENOENT') moved = true;
+      else unreadable = 'file';
       continue;
     }
     // Un fichier archivé dont la dernière écriture précède la période ne contient rien d'utile
     if (st.mtimeMs < since || !st.isFile()) continue;
-    selected.push({ file, key: m[1], gz: Boolean(m[5]) });
+    selected.push({ file, key: m[1], gz: Boolean(m[5]), ino: st.ino });
   }
 
   let budget = MAX_BYTES;
   let truncated = false;
-  for (const { file, key, gz } of selected) {
+  for (const { file, key, gz, ino } of selected) {
     if (budget <= 0) {
       truncated = true;
       break;
     }
     const hostIdx = hosts.id(key);
     // Ouverture directe : une erreur d'accès est traitée ici (sur un fichier .gz, elle échapperait au « catch » plus bas)
-    let raw;
+    let fd;
     try {
-      raw = fs.createReadStream(file, { fd: fs.openSync(file, 'r') });
+      fd = fs.openSync(file, 'r');
     } catch (e) {
-      if (e.code === 'EACCES') denied = 'file';
+      if (e.code === 'ENOENT') moved = true;
+      else unreadable = 'file';
       continue;
     }
+    if (fs.fstatSync(fd).ino !== ino) {
+      fs.closeSync(fd);
+      moved = true;
+      continue;
+    }
+    const damaged = () => { unreadable = 'file'; };
+    const raw = fs.createReadStream(file, { fd }).on('error', damaged);
     let input = raw;
-    if (gz) input = input.pipe(zlib.createGunzip());
+    if (gz) input = input.pipe(zlib.createGunzip()).on('error', damaged);
     const rl = readline.createInterface({ input, crlfDelay: Infinity });
     try {
       for await (const line of rl) {
@@ -238,7 +245,7 @@ async function readDataset(range) {
         col.block.push(e.block ? BLOCK_CAUSES.indexOf(e.block) + 1 : 0); // 0 = non bloquée
       }
     } catch {
-      /* fichier tronqué ou illisible : on garde ce qui a été lu */
+      damaged(); // fichier tronqué ou illisible : on garde ce qui a été lu
     } finally {
       rl.close();
       input.destroy();
@@ -247,7 +254,8 @@ async function readDataset(range) {
   }
   return {
     range,
-    denied,
+    unreadable,
+    moved,
     now,
     starts,
     since,
@@ -267,11 +275,17 @@ async function readDataset(range) {
 function getDataset(range, fresh) {
   const c = datasets.get(range);
   if (!fresh && c && Date.now() - c.at < CACHE_MS) return c.promise;
-  const promise = loadDataset(range).catch((err) => {
-    datasets.delete(range);
+  const entry = { at: Date.now(), promise: null };
+  const forget = () => { if (datasets.get(range) === entry) datasets.delete(range); };
+  const promise = loadDataset(range).then((ds) => {
+    if (ds.unreadable === 'dir' || ds.moved) forget(); // jamais gardé : la prochaine actualisation relit
+    return ds;
+  }, (err) => {
+    forget();
     throw err;
   });
-  datasets.set(range, { at: Date.now(), promise });
+  entry.promise = promise;
+  datasets.set(range, entry);
   return promise;
 }
 
@@ -481,6 +495,7 @@ export async function blockedClients(range = '24h', { fresh = false } = {}) {
     unit: RANGES[range].unit,
     generatedAt: new Date(ds.now).toISOString(),
     truncated: ds.truncated,
+    unreadable: ds.unreadable,
     series: ds.starts.map((t, i) => ({ t, crowdsec: per[i].cs.size, blocklist: per[i].bl.size })),
     totals: {
       clients: union.size,
@@ -508,6 +523,7 @@ export async function getStats(range = '24h', { fresh = false, filters = [] } = 
     generatedAt: new Date(ds.now).toISOString(),
     since: new Date(ds.since).toISOString(),
     truncated: ds.truncated,
+    unreadable: ds.unreadable,
     filters: fl.map((f) => ({ ...f, label: filterLabel(f) })),
     geo: geoInfo(),
     lan: LAN,

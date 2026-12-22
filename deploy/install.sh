@@ -98,6 +98,12 @@ if ! id rpm-proxy >/dev/null 2>&1; then
 else
   usermod -a -G adm rpm-proxy
 fi
+# Dossier des journaux : lu par RPM, traversé par les processus nginx (www-data) pour rouvrir leurs journaux.
+# Les membres d'adm y gardent leur accès.
+getent group rpm-logs >/dev/null || groupadd --system rpm-logs
+for u in rpm-proxy www-data $(getent group adm | cut -d: -f4 | tr ',' ' '); do
+  id "$u" >/dev/null 2>&1 && usermod -a -G rpm-logs "$u"
+done
 mkdir -p "$DATA_DIR"
 chown -R rpm-proxy:rpm-proxy "$DATA_DIR"
 chmod 750 "$DATA_DIR"
@@ -219,7 +225,7 @@ else
 fi
 mkdir -p /var/log/nginx/rpm /var/cache/nginx/rpm /var/cache/nginx/rpm-hosts
 # 750, à conserver : nginx crée ses journaux en 644, seul le dossier les protège des autres utilisateurs
-chown root:adm /var/log/nginx/rpm && chmod 750 /var/log/nginx/rpm
+chown root:rpm-logs /var/log/nginx/rpm && chmod 750 /var/log/nginx/rpm
 chown www-data:www-data /var/cache/nginx/rpm /var/cache/nginx/rpm-hosts
 # Pare-feu applicatif : réglages ModSecurity de RPM (seulement si ModSecurity et la CRS sont installés)
 if [[ -d /usr/share/modsecurity-crs/rules && -n $(ls /etc/nginx/modules-enabled/ 2>/dev/null | grep -i modsecurity) ]]; then
@@ -281,18 +287,23 @@ cat > /etc/logrotate.d/rpm-proxy <<'EOF'
     postrotate
         # Réouverture des journaux (USR1) sans recharger la configuration : un rechargement est refusé dès qu'un
         # nom de serveur ne se résout plus, et nginx écrirait encore dans l'archive, que CrowdSec ne lit pas.
-        # Les processus www-data doivent traverser le dossier : son groupe devient www-data (sans lecture) le temps
-        # du signal, puis redevient adm. Les autres utilisateurs n'y ont accès à aucun moment.
         [ -s /run/nginx.pid ] || exit 0
         dir=/var/log/nginx/rpm
         archived() { ls -l /proc/[0-9]*/fd 2>/dev/null | grep '^l-wx' | grep -v modsec_audit | grep -q -- "-> $dir/.*\.log[.-]"; }
-        trap 'chgrp adm "$dir"; chmod 750 "$dir"' EXIT
+        reopen() {
+            kill -USR1 "$(cat /run/nginx.pid)"
+            n=0
+            while sleep 0.2; archived && [ $n -lt 25 ]; do n=$((n+1)); done
+        }
+        reopen
+        archived || exit 0
+        # Processus nginx plus anciens que le groupe rpm-logs (aucun rechargement réussi depuis la mise à jour) :
+        # dossier confié à www-data le temps d'un second signal. Les autres utilisateurs n'y ont jamais accès.
+        trap 'chgrp rpm-logs "$dir"' EXIT
         trap 'exit 1' HUP INT TERM
-        chmod 710 "$dir" && chgrp www-data "$dir"
-        kill -USR1 "$(cat /run/nginx.pid)"
-        n=0
-        while sleep 0.2; archived && [ $n -lt 25 ]; do n=$((n+1)); done
-        # Secours : un processus écrit encore dans une archive après 5 secondes
+        chgrp www-data "$dir"
+        reopen
+        # Dernier secours : rechargement
         if archived; then kill -HUP "$(cat /run/nginx.pid)"; fi
     endscript
 }
