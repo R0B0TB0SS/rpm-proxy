@@ -3,6 +3,8 @@
 ## 0.7.19c
 
 - Champ « Désactivation programmée » (hôtes, streams, comptes) et lien d'accès : les coins droits sont de nouveau arrondis quand le dernier bouton est masqué.
+- Mobile : l'heure de « Désactivation programmée » n'est plus coupée quand le bouton « Retirer » est affiché.
+- Fenêtres : le fond est de nouveau semi-transparent, au lieu de noir opaque.
 
 ## 0.7.19b
 

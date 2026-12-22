@@ -73,5 +73,20 @@ check('bouton « Retirer » masqué : le champ termine le groupe, coins droits a
   assert.equal((html.match(/x-model="modal\.data\._disableAt"[^>]*>\s*<button type="button" class="btn" x-show="modal\.data\._disableAt"[^>]*>Retirer<\/button>\s*<\/div>/g) || []).length, 3, 'bouton juste après le champ, en dernier');
 });
 
+check('libellé : jour de la semaine séparé (masqué sur téléphone), date et heure complètes', () => {
+  const s = { y: 2027, m: 2, d: 1, h: 18, mi: 5 };
+  for (const [loc, wd, reste] of [['fr-FR', /^lun\.? $/, '1 mars 2027 ·\u00a018:05'], ['en-GB', /^Mon,? $/, '1 March 2027 ·\u00a018:05']]) {
+    const p = win.rpmDatePicker.labelParts(s, loc);
+    assert.match(p.wd, wd, loc);
+    assert.equal(p.text, reste, loc);
+  }
+});
+
+check('fond des fenêtres : l animation ne force pas une opacité de 1', () => {
+  const css = fs.readFileSync(new URL('../public/custom.css', import.meta.url), 'utf8');
+  assert.match(css, /@keyframes rpm-fade-in \{ from \{ opacity: 0; \} \}/);
+  assert.match(css, /\.modal-backdrop\.show \{ animation: rpm-fade-in [^;]* backwards; \}/);
+});
+
 console.log(`Résultat : ${ok} réussis, ${ko} échoués`);
 process.exit(ko ? 1 : 0);

@@ -193,7 +193,8 @@ tbody tr:has(> td > .dropdown > .dropdown-menu.show) { position: relative; z-ind
    Chargement et animations
    ========================================================================== */
 @keyframes rpm-fade-up { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-@keyframes rpm-fade-in { from { opacity: 0; } to { opacity: 1; } }
+/* Sans « to » : l'animation finit à l'opacité propre à l'élément (70 % pour le fond des fenêtres) */
+@keyframes rpm-fade-in { from { opacity: 0; } }
 @keyframes rpm-pop { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: none; } }
 /* rpm-drop : seulement « translate », qui s'ajoute à la transform utilisée par Popper pour placer
    le menu. Animer « transform » l'écraserait, et « scale » multiplierait le décalage : dans les deux
@@ -237,7 +238,7 @@ tbody tr:nth-child(6) { animation-delay: .15s; } tbody tr:nth-child(n+7) { anima
 .brand-icon { animation: rpm-glow 4s ease-in-out infinite; }
 
 /* Modales, menus, notifications */
-.modal-backdrop.show { animation: rpm-fade-in .2s ease both; }
+.modal-backdrop.show { animation: rpm-fade-in .2s ease backwards; }
 .modal.d-block .modal-dialog { animation: rpm-pop .25s cubic-bezier(.2, .7, .3, 1) backwards; }
 .dropdown-menu.show { animation: rpm-drop .16s ease-out backwards; }
 /* Menu ouvert vers le haut (bas de l'écran) : il glisse dans l'autre sens */
@@ -369,6 +370,9 @@ a.brand:hover .brand-icon { transform: rotate(-6deg) scale(1.05); }
 .rpm-date-foot .btn-ghost-secondary:hover { color: var(--rpm-text); }
 /* Téléphone : calendrier en pleine largeur, heures et minutes dessous, côte à côte */
 @media (max-width: 575.98px) {
+  /* Champ étroit : sans le jour de la semaine, et sur deux lignes plutôt que coupé */
+  .rpm-date-wd { display: none; }
+  .rpm-date-label { white-space: normal; }
   .rpm-date-pop { left: 8px !important; right: 8px; grid-template-columns: minmax(0, 1fr); grid-template-areas: "cal" "time" "foot"; max-height: calc(100dvh - 16px); overflow-y: auto; }
   .rpm-date-week, .rpm-date-grid { grid-template-columns: repeat(7, 1fr); }
   .rpm-date-time { border-left: 0; border-top: 1px solid var(--rpm-border); flex-direction: row; align-items: center; gap: .6rem; padding: .55rem .8rem; min-width: 0; }

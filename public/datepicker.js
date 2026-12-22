@@ -40,22 +40,30 @@
       next: dayKey(y, m + 1, 1) <= maxKey,
     };
   };
-  window.rpmDatePicker = { parse, format, clamp, monthInfo };
+  window.rpmDatePicker = { parse, format, clamp, monthInfo, labelParts };
 
-  function labelOf(input) {
-    const s = parse(input.value);
-    if (!s) return '';
+  // Libellé en deux parties : jour de la semaine (masqué sur téléphone), puis date et heure
+  function labelParts(s, loc) {
     const t = toDate(s);
-    const day = t.toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
-    return `${day} · ${p2(s.h)}:${p2(s.mi)}`;
+    const opts = { day: 'numeric', month: 'long', year: 'numeric' };
+    const day = t.toLocaleDateString(loc, opts);
+    const full = t.toLocaleDateString(loc, { weekday: 'short', ...opts });
+    const wd = full.endsWith(day) ? full.slice(0, full.length - day.length) : '';
+    return { wd, text: `${wd ? day : full} ·\u00a0${p2(s.h)}:${p2(s.mi)}` };
   }
 
   function render(input) {
     const st = input._rpmDate;
     if (!st) return;
-    const label = labelOf(input);
-    st.label.textContent = label || T('Choisir une date et une heure');
-    st.btn.classList.toggle('is-placeholder', !label);
+    const sel = parse(input.value);
+    if (sel) {
+      const { wd, text } = labelParts(sel, locale());
+      const day = document.createElement('span');
+      day.className = 'rpm-date-wd';
+      day.textContent = wd;
+      st.label.replaceChildren(day, text);
+    } else st.label.textContent = T('Choisir une date et une heure');
+    st.btn.classList.toggle('is-placeholder', !sel);
     st.btn.disabled = input.disabled;
     st.btn.setAttribute('aria-label', input.getAttribute('aria-label') || T('Date et heure'));
     st.last = input.value;
