@@ -113,6 +113,8 @@ html[data-bs-theme="light"] .card { box-shadow: 0 20px 40px -28px rgba(0, 0, 0, 
 .input-group > .form-control, .input-group > .input-group-text, .input-group > .btn { border-radius: 10px; }
 .input-group > :not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .input-group > :not(:first-child) { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+/* Dernier bouton masqué (x-show : « Retirer », « Partager ») : l'élément qui le précède termine le groupe */
+.input-group > :has(+ :last-child[style*="display: none"]) { border-top-right-radius: 10px !important; border-bottom-right-radius: 10px !important; }
 
 /* Interrupteurs en dégradé */
 .form-switch .form-check-input { width: 2.75rem; height: 1.5rem; background-color: var(--rpm-input); border: 1px solid var(--rpm-border); cursor: pointer; }
@@ -327,6 +329,7 @@ a.brand:hover .brand-icon { transform: rotate(-6deg) scale(1.05); }
 .input-group > .rpm-date:not(:first-child) { margin-left: -1px; }
 .input-group > .rpm-date:not(:first-child) > .rpm-date-btn { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .input-group > .rpm-date:not(:last-child) > .rpm-date-btn { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.input-group > .rpm-date:has(+ :last-child[style*="display: none"]) > .rpm-date-btn { border-top-right-radius: 10px; border-bottom-right-radius: 10px; }
 .rpm-date-native { position: absolute !important; inset: 0; width: 100% !important; height: 100% !important; opacity: 0 !important; pointer-events: none !important; }
 .rpm-date-btn { display: flex; align-items: center; gap: .55rem; width: 100%; text-align: left; cursor: pointer; transition: border-color .2s, box-shadow .2s; }
 .rpm-date-icon { color: var(--rpm-muted); font-size: 1.05rem; flex: none; }

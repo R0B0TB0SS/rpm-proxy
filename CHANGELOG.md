@@ -1,5 +1,9 @@
 # Nouveautés de RPM
 
+## 0.7.19c
+
+- Champ « Désactivation programmée » (hôtes, streams, comptes) et lien d'accès : les coins droits sont de nouveau arrondis quand le dernier bouton est masqué.
+
 ## 0.7.19b
 
 - **CrowdSec : analyse protégée contre les adresses piégées.** Des requêtes très longues, faites exprès, pouvaient ralentir ou figer le panel plusieurs secondes.

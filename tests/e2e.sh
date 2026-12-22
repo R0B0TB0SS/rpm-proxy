@@ -307,7 +307,12 @@ rm -f $RPM_LOG_DIR/proxy-host-9999_access.log.3.gz
 check "résultat mis en cache sans fresh=1" '[[ $(api GET "/api/dashboard/stats?range=24h" | grep -c 9999) == 1 ]]'
 
 echo "== CrowdSec : détection et blocage"
-EXT=${EXT:-$(hostname -I | awk '{print $1}')}   # adresse non locale de la machine : simule un client extérieur
+# Client extérieur simulé : adresse publique fixe (États-Unis), ajoutée à lo le temps du test. L adresse de la machine
+# pourrait être privée (jamais bloquée) ou située dans un pays bloqué plus loin (France, Belgique).
+if [[ -z ${EXT:-} ]]; then
+  EXT=12.34.56.2
+  ip addr add $EXT/32 dev lo 2>/dev/null && { RESTORE="ip addr del $EXT/32 dev lo 2>/dev/null; ${RESTORE:-true}"; trap "$RESTORE" EXIT; }
+fi
 RX="--resolve open.test.lan:80:$EXT"
 cs() { api GET /api/crowdsec | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);console.log(eval(process.argv[1]))})" "$1"; }
 waitcode() { for i in $(seq 1 30); do [[ $(curl -s -o /dev/null -w '%{http_code}' $RX http://open.test.lan/ok) == "$1" ]] && return 0; sleep 0.5; done; return 1; }

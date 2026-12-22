@@ -64,5 +64,14 @@ check('navigation bloquée avant le mois du minimum et après celui du maximum',
   assert.equal(monthInfo(2027, 2, min, null).next, true);
 });
 
+check('bouton « Retirer » masqué : le champ termine le groupe, coins droits arrondis', () => {
+  const css = fs.readFileSync(new URL('../public/custom.css', import.meta.url), 'utf8');
+  const carre = css.indexOf('.input-group > .rpm-date:not(:last-child) > .rpm-date-btn {');
+  const rond = css.indexOf('.input-group > .rpm-date:has(+ :last-child[style*="display: none"]) > .rpm-date-btn { border-top-right-radius: 10px; border-bottom-right-radius: 10px; }');
+  assert.ok(carre > 0 && rond > carre, 'règle présente, après celle des coins droits carrés');
+  const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.equal((html.match(/x-model="modal\.data\._disableAt"[^>]*>\s*<button type="button" class="btn" x-show="modal\.data\._disableAt"[^>]*>Retirer<\/button>\s*<\/div>/g) || []).length, 3, 'bouton juste après le champ, en dernier');
+});
+
 console.log(`Résultat : ${ok} réussis, ${ko} échoués`);
 process.exit(ko ? 1 : 0);
