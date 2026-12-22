@@ -98,8 +98,9 @@ t('adresse IPv6 avec zone refusée', !cs.validIpOrCidr('fe80::1%eth0') && cs.val
   t('adresse exclue sur l\'hôte seulement', !on('proxy-host-42', '203.0.113.130', '/', 200, 'sqlmap/1.7') && on('proxy-host-43', '203.0.113.130', '/', 200, 'sqlmap/1.7')?.scenario === 'scanner-ua');
   t('chemin exclu : non analysé', !on('proxy-host-42', '198.51.100.61', '/api/x', 200, 'sqlmap/1.7'));
   t('chemin exclu : pas de contournement par « .. », même encodé', on('proxy-host-42', '198.51.100.62', '/api/../x', 200, 'sqlmap/1.7')?.scenario === 'scanner-ua' && on('proxy-host-42', '198.51.100.63', '/api/%2e%2e/x', 200, 'sqlmap/1.7')?.scenario === 'scanner-ua');
-  const bypass = ['/api/%3f/../../login', '/api/%253f/%2e%2e/%2e%2e/login', '/api/%2e%2e/login%ff', '/api/..;/login', '/api/%252e%252e/login', '/api/..%5clogin', '//api/x'];
+  const bypass = ['/api/%3f/../../login', '/api/%253f/%2e%2e/%2e%2e/login', '/api/%2e%2e/login%ff', '/api/..;/login', '/api/%252e%252e/login', '/api/..%5clogin', '//api/x', '/api/..%20/login', '/api/..%00/login', '/api/...//login', '/api/%20../login', '/api/%25ff/%252e%252e/login', '/api/%EF%BC%8E%EF%BC%8E/login'];
   t('chemin exclu : pas de contournement par %3f, octet invalide, « ..; » ou double encodage', bypass.every((u, i) => on('proxy-host-42', `198.51.100.${70 + i}`, u, 200, 'sqlmap/1.7')?.scenario === 'scanner-ua'));
+  t('chemin exclu : « % » littéral et fichiers cachés acceptés', ['/api/50%25', '/api/50%2525', '/api/.well-known/x', '/api/a..b/x'].every((u) => !on('proxy-host-42', '198.51.100.61', u, 200, 'sqlmap/1.7')));
   t('chemin exclu : accents et paramètres acceptés', !on('proxy-host-42', '198.51.100.61', '/api/%C3%A9t%C3%A9?x=../a', 200, 'sqlmap/1.7'));
   r = null; for (let i = 0; i < 4; i++) r = r || on('proxy-host-42', '198.51.100.64', '/.env');
   t('détection exclue : fichiers sensibles ignorés, les autres détections restent', !r && (on('proxy-host-42', '198.51.100.64', SQL, 200), on('proxy-host-42', '198.51.100.64', SQL, 200))?.scenario === 'injection');

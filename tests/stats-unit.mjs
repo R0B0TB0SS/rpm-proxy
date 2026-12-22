@@ -162,5 +162,24 @@ await check('suggestions : tous les hôtes configurés, pas seulement les plus a
   });
 }
 
+// Archivage quotidien : dossier fermé à RPM un court instant (accès refusé simulé, le test pouvant tourner en root)
+await check('journaux illisibles un instant : nouvel essai, jamais 0 requête', async () => {
+  const real = fs.readdirSync;
+  const expected = (await stats.getStats('24h', { fresh: true })).totals.requests;
+  let n = 0;
+  fs.readdirSync = (dir, ...a) => {
+    if (dir === process.env.RPM_LOG_DIR && ++n <= 2) throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+    return real(dir, ...a);
+  };
+  try {
+    const r = await stats.getStats('24h', { fresh: true });
+    assert.ok(expected > 0);
+    assert.ok(Math.abs(r.totals.requests - expected) <= 1);
+    assert.equal(n, 3);
+  } finally {
+    fs.readdirSync = real;
+  }
+});
+
 console.log(`Résultat : ${ok} réussis, ${ko} échoués`);
 process.exit(ko ? 1 : 0);

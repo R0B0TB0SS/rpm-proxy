@@ -116,23 +116,28 @@ function hostOfSource(source) {
   return m ? (store.data[HOST_KEYS[m[1]]] || []).find((h) => h.id === Number(m[2])) : null;
 }
 // Chemin exclu de l'hôte. nginx compare le chemin normalisé, le journal garde celui du client : l'adresse brute
-// est coupée au « ? » avant d'être décodée (« %3f » fait partie du chemin). Un chemin indécodable ou qui remonte
-// (« /api/../login », « ..; » de Tomcat) n'est jamais exclu, sinon l'exclusion ferait échapper à la détection.
+// est coupée au « ? » avant d'être décodée (« %3f » fait partie du chemin). Un chemin indécodable, avec un
+// caractère de contrôle ou qui remonte (« /api/../login », « ..; » de Tomcat, « .. » suivi d'espaces ou de points
+// sous Windows) n'est jamais exclu, sinon l'exclusion ferait échapper à la détection.
+const DOTS = /(^|[/\\])\s*\.[.\s]*([/\\;?#]|$)/;
 function pathExcluded(c, rawUri) {
   if (!c.excludePaths.length) return false;
-  let p = rawUri.split('?')[0].replace(/\\x([0-9a-f]{2})/gi, '%$1');
+  let p;
+  try {
+    p = decodeURIComponent(rawUri.split('?')[0].replace(/\\x([0-9a-f]{2})/gi, '%$1'));
+  } catch {
+    return false;
+  }
+  // Encodages en cascade (%252e) : un « % » littéral (« 50%25 ») reste accepté
   for (let i = 0; ; i++) {
-    let d;
-    try {
-      d = decodeURIComponent(p);
-    } catch {
-      return false;
-    }
+    const d = p.replace(/%([0-7][0-9a-f])/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
     if (d === p) break;
-    if (i === 4) return false; // encodé en cascade
+    if (i === 4) return false;
     p = d;
   }
-  return !/(^|[/\\])\.\.?([/\\;?#]|$)/.test(p) && c.excludePaths.some((x) => p.startsWith(x));
+  // NFKC : points et barres obliques pleine chasse (U+FF0E, U+FF0F) ramenés à « . » et « / »
+  if (/[\0-\x1f\x7f]/.test(p) || DOTS.test(p) || DOTS.test(p.normalize('NFKC'))) return false;
+  return c.excludePaths.some((x) => p.startsWith(x));
 }
 const data = () => store.data.crowdsec;
 

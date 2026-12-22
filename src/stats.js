@@ -129,7 +129,24 @@ function dict() {
 }
 
 // ------------------------- Lecture des journaux -------------------------
+// Pendant l'archivage quotidien, le dossier des journaux est fermé à RPM un court instant (0,3 s, 5 s au plus :
+// deploy/install.sh) : nouvel essai, au lieu d'afficher 0 requête jusqu'à la fin du cache.
+const DENIED_WAIT_MS = 300;
 async function loadDataset(range) {
+  let ds;
+  let fileRetry = false;
+  for (let i = 0; i < 20; i++) {
+    ds = await readDataset(range);
+    // Un seul fichier illisible : un seul nouvel essai (droits du fichier, sans rapport avec l'archivage)
+    if (!ds.denied || (ds.denied === 'file' && fileRetry)) break;
+    if (ds.denied === 'file') fileRetry = true;
+    await new Promise((r) => { setTimeout(r, DENIED_WAIT_MS); });
+  }
+  return ds;
+}
+
+async function readDataset(range) {
+  let denied = null; // accès refusé : 'dir' (dossier) ou 'file' (un journal)
   const now = Date.now();
   const starts = bucketStarts(range, now);
   // Fenêtre glissante exacte pour les totaux et les classements (24 h, 7 ou 30 jours avant maintenant).
@@ -160,7 +177,10 @@ async function loadDataset(range) {
   let files = [];
   try {
     files = fs.readdirSync(config.logDir);
-  } catch { /* dossier absent : aucune statistique */ }
+  } catch (e) {
+    // Dossier absent : aucune statistique
+    if (e.code === 'EACCES') denied = 'dir';
+  }
   const selected = [];
   for (const f of files) {
     const m = FILE.exec(f);
@@ -169,7 +189,8 @@ async function loadDataset(range) {
     let st;
     try {
       st = fs.statSync(file);
-    } catch {
+    } catch (e) {
+      if (e.code === 'EACCES') denied = 'file';
       continue;
     }
     // Un fichier archivé dont la dernière écriture précède la période ne contient rien d'utile
@@ -185,7 +206,15 @@ async function loadDataset(range) {
       break;
     }
     const hostIdx = hosts.id(key);
-    let input = fs.createReadStream(file);
+    // Ouverture directe : une erreur d'accès est traitée ici (sur un fichier .gz, elle échapperait au « catch » plus bas)
+    let raw;
+    try {
+      raw = fs.createReadStream(file, { fd: fs.openSync(file, 'r') });
+    } catch (e) {
+      if (e.code === 'EACCES') denied = 'file';
+      continue;
+    }
+    let input = raw;
     if (gz) input = input.pipe(zlib.createGunzip());
     const rl = readline.createInterface({ input, crlfDelay: Infinity });
     try {
@@ -213,10 +242,12 @@ async function loadDataset(range) {
     } finally {
       rl.close();
       input.destroy();
+      raw.destroy();
     }
   }
   return {
     range,
+    denied,
     now,
     starts,
     since,

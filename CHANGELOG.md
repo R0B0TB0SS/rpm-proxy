@@ -1,5 +1,10 @@
 # Nouveautés de RPM
 
+## 0.7.19a
+
+- Tableau de bord et onglet CrowdSec : les statistiques ne tombent plus à 0 pendant une minute si la page est actualisée au moment de l'archivage quotidien des journaux.
+- CrowdSec, chemins exclus d'un hôte : des adresses trafiquées plus rares (deux points suivis d'une espace, caractères pleine chasse…) n'échappent plus à la détection, et un chemin exclu qui contient un « % » est bien exclu.
+
 ## 0.7.19
 
 - **Onglet CrowdSec dans chaque hôte** (proxy, redirection et 404) : activez ou désactivez la protection pour cet hôte, et ajoutez des exclusions. Une adresse exclue n'est jamais analysée ni bloquée sur cet hôte, un chemin exclu n'est plus analysé, et chaque type de détection peut être désactivé séparément. Les hôtes existants restent protégés comme avant.
