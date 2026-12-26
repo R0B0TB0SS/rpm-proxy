@@ -263,7 +263,7 @@ tbody tr:nth-child(6) { animation-delay: .15s; } tbody tr:nth-child(n+7) { anima
 
 /* Pied de page centré */
 .footer-links { color: var(--rpm-muted); font-size: .85rem; }
-.footer-links .list-inline-item { display: inline-flex; align-items: center; gap: .3em; }
+.footer-links .list-inline-item { display: inline-flex; align-items: center; vertical-align: middle; gap: .3em; }
 
 /* Accessibilité : pas d'animation si l'utilisateur la désactive */
 @media (prefers-reduced-motion: reduce) {

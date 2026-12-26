@@ -1,4 +1,4 @@
-// Pages d'erreur de nginx au thème de RPM (fond sombre, dégradé orange → rose, logo « R »).
+// Pages d'erreur de nginx au thème de RPM (fond sombre, dégradé orange → rose, icône de RPM).
 // Elles remplacent les pages blanches « 403 Forbidden — nginx » pour les erreurs produites par nginx lui-même :
 // refus (liste d'accès, pays, CrowdSec), hôte 404, limitation de débit, service injoignable…
 // Les réponses d'erreur des services eux-mêmes ne sont pas touchées (proxy_intercept_errors reste désactivé),
