@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>RPM — Robotboss Proxy Manager</title>
-<link rel="icon" href="/logo.svg" type="image/svg+xml">
-<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" href="/logo.svg?v=2" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico?v=2" sizes="16x16 32x32 48x48">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -33,7 +33,7 @@
 
 <!-- ============================ CHARGEMENT INITIAL ============================ -->
 <template x-if="!ready">
-  <div class="boot-screen"><span class="brand-icon brand-icon-lg">R</span><div class="loader-bar"><span></span></div></div>
+  <div class="boot-screen"><img class="brand-icon brand-icon-lg" src="/logo.svg" alt=""><div class="loader-bar"><span></span></div></div>
 </template>
 
 <!-- ================================ CONNEXION ================================ -->
@@ -41,7 +41,7 @@
   <div class="page page-center">
     <div class="container container-tight py-4">
       <div class="d-flex justify-content-between align-items-center mb-4 ps-4 pe-3">
-        <div class="brand"><span class="brand-icon">R</span><div><div class="brand-title">RPM</div><div class="brand-sub">Robotboss <em class="text-reset" style="color:var(--rpm-accent)!important;font-style:normal">Proxy</em> Manager</div></div></div>
+        <div class="brand"><img class="brand-icon" src="/logo.svg" alt=""><div><div class="brand-title">RPM</div><div class="brand-sub">Robotboss <em class="text-reset" style="color:var(--rpm-accent)!important;font-style:normal">Proxy</em> Manager</div></div></div>
         <div class="d-flex align-items-center"><button type="button" class="btn btn-ghost-secondary btn-sm no-i18n me-1" @click="rpmSetLang(lang === 'fr' ? 'en' : 'fr')" :title="lang === 'fr' ? 'English' : 'Français'" x-text="lang === 'fr' ? 'EN' : 'FR'"></button><button type="button" class="btn btn-ghost-secondary btn-icon" @click="toggleTheme()" :title="theme === 'dark' ? 'Thème clair' : 'Thème sombre'"><i class="ti fs-2" :class="theme === 'dark' ? 'ti-sun' : 'ti-moon'"></i></button></div>
       </div>
       <div class="card card-md anim-pop">
@@ -90,7 +90,7 @@
   <div class="page page-center">
     <div class="container container-tight py-4">
       <div class="d-flex justify-content-between align-items-center mb-4 ps-4 pe-3">
-        <div class="brand"><span class="brand-icon">R</span><div><div class="brand-title">RPM</div><div class="brand-sub">Robotboss <em class="text-reset" style="color:var(--rpm-accent)!important;font-style:normal">Proxy</em> Manager</div></div></div>
+        <div class="brand"><img class="brand-icon" src="/logo.svg" alt=""><div><div class="brand-title">RPM</div><div class="brand-sub">Robotboss <em class="text-reset" style="color:var(--rpm-accent)!important;font-style:normal">Proxy</em> Manager</div></div></div>
         <div class="d-flex align-items-center"><button type="button" class="btn btn-ghost-secondary btn-sm no-i18n me-1" @click="rpmSetLang(lang === 'fr' ? 'en' : 'fr')" :title="lang === 'fr' ? 'English' : 'Français'" x-text="lang === 'fr' ? 'EN' : 'FR'"></button><button type="button" class="btn btn-ghost-secondary btn-icon" @click="toggleTheme()" :title="theme === 'dark' ? 'Thème clair' : 'Thème sombre'"><i class="ti fs-2" :class="theme === 'dark' ? 'ti-sun' : 'ti-moon'"></i></button></div>
       </div>
       <div class="card card-md anim-pop">
@@ -138,7 +138,7 @@
         <span class="navbar-toggler-icon"></span><span class="badge badge-dot bg-orange upd-dot upd-dot-menu" x-show="gh?.available" title="Nouvelle version de RPM disponible"></span>
       </button>
       <div class="navbar-brand pe-0 pe-lg-3">
-        <a href="#/" class="brand"><span class="brand-icon">R</span><div><div class="brand-title">RPM</div><div class="brand-sub d-none d-sm-block">Robotboss Proxy Manager</div></div></a>
+        <a href="#/" class="brand"><img class="brand-icon" src="/logo.svg" alt=""><div><div class="brand-title">RPM</div><div class="brand-sub d-none d-sm-block">Robotboss Proxy Manager</div></div></a>
       </div>
       <div class="navbar-nav flex-row order-lg-last">
         <div class="nav-item me-2">
@@ -2045,7 +2045,7 @@
     <footer class="footer footer-transparent d-print-none py-4">
       <div class="container-xl">
         <ul class="list-inline list-inline-dots mb-0 text-center footer-links">
-          <li class="list-inline-item"><span class="brand-icon brand-icon-xs">R</span> RPM — Robotboss Proxy Manager</li>
+          <li class="list-inline-item"><img class="brand-icon brand-icon-xs" src="/logo.svg" alt=""> RPM — Robotboss Proxy Manager</li>
           <li class="list-inline-item">Thème par <a href="https://tabler.io" rel="noreferrer" target="_blank" class="link-secondary">Tabler</a></li>
           <li class="list-inline-item" x-text="'v' + version"></li>
         </ul>

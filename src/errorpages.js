@@ -6,7 +6,7 @@
 // Mécanisme : « error_page <code> @rpm_e<code> » ; une location nommée ne repasse pas par les blocages du serveur
 // (contrairement à une redirection interne), et nginx conserve le code d'erreur d'origine.
 
-const ICON = '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff4b2b"/><stop offset="1" stop-color="#ff416c"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="16" fill="url(#g)"/><path d="M23 47V17h10.5a8.5 8.5 0 0 1 0 17H23M32 34l10 13" fill="none" stroke="#fff" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON = '<svg viewBox="0 0 512 512" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff4a2b"/><stop offset="1" stop-color="#ff416c"/></linearGradient></defs><rect width="512" height="512" rx="116" fill="url(#g)"/><path d="M108 256h84c60 0 50-88 116-88h84M192 256c60 0 50 88 116 88h84M344 116l52 52-52 52M344 292l52 52-52 52" fill="none" stroke="#fff" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/><circle cx="124" cy="256" r="36" fill="#fff"/></svg>';
 
 // 400 et 414 n'y sont pas : nginx les renvoie souvent avant d'avoir lu l'adresse (« %00 », adresse trop longue), et une
 // location nommée répond alors 500 au lieu du vrai code. Ces deux erreurs gardent la page de nginx.

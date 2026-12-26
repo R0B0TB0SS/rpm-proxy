@@ -1,5 +1,9 @@
 # Nouveautés de RPM
 
+## 1.0.0
+
+- Nouvelle icône de RPM : onglet du navigateur, en-tête, connexion, écran de démarrage, application installée et pages d'erreur.
+
 ## 0.7.19c
 
 - Champ « Désactivation programmée » (hôtes, streams, comptes) et lien d'accès : les coins droits sont de nouveau arrondis quand le dernier bouton est masqué.

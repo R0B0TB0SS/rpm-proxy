@@ -66,7 +66,7 @@ body { background: var(--rpm-bg); color: var(--rpm-text); font-family: var(--tbl
 .navbar .nav-link:hover, .navbar .nav-item.active > .nav-link { color: var(--rpm-text); }
 .navbar-expand-lg .navbar .nav-item.active::after, .navbar .nav-item.active > .nav-link::after { border-color: var(--rpm-accent) !important; }
 .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--rpm-text) !important; }
-.brand-icon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; font-weight: 700; font-size: 1.1rem; background: var(--rpm-gradient); color: #fff; box-shadow: 0 6px 18px rgba(255, 75, 43, .3); }
+.brand-icon { display: block; flex: none; width: 40px; height: 40px; border-radius: 22.66%; box-shadow: 0 6px 18px rgba(255, 75, 43, .3); }
 .brand-title { font-size: 1.2rem; font-weight: 600; margin: 0; line-height: 1.1; }
 .brand-title em { color: var(--rpm-accent); font-style: normal; }
 .brand-sub { font-size: .75rem; color: var(--rpm-muted); font-weight: 400; }
@@ -211,8 +211,8 @@ tbody tr:has(> td > .dropdown > .dropdown-menu.show) { position: relative; z-ind
 
 /* Écran de démarrage */
 .boot-screen { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 22px; background: var(--rpm-bg); z-index: 3000; }
-.brand-icon-lg { width: 64px; height: 64px; border-radius: 18px; font-size: 1.7rem; animation: rpm-glow 1.6s ease-in-out infinite; }
-.brand-icon-xs { width: 18px; height: 18px; border-radius: 5px; font-size: .62rem; display: inline-grid; vertical-align: -3px; margin-right: 4px; box-shadow: none; }
+.brand-icon-lg { width: 64px; height: 64px; animation: rpm-glow 1.6s ease-in-out infinite; }
+.brand-icon-xs { width: 18px; height: 18px; display: inline-block; vertical-align: -3px; margin-right: 4px; box-shadow: none; }
 .loader-bar { position: relative; width: 140px; height: 3px; border-radius: 3px; background: var(--rpm-border); overflow: hidden; }
 .loader-bar span { position: absolute; top: 0; width: 40%; height: 100%; border-radius: 3px; background: var(--rpm-gradient); animation: rpm-bar 1s ease-in-out infinite; }
 .loader-ring { width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--rpm-border); border-top-color: var(--rpm-accent); animation: rpm-spin .8s linear infinite; }
