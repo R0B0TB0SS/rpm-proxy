@@ -33,6 +33,11 @@ const fake = async (q, r) => {
     // Adresse annoncée volontairement étrangère : RPM ne doit pas la suivre
     return json({ tag_name: `v${v}`, name: `RPM ${v}`, published_at: '2026-12-28T10:00:00Z', html_url: 'https://pirate.example/x', body: '- Nouveauté **release**\ntexte', assets: mode.noAsset ? [] : [{ id: 7, name: `rpm-proxy-${v}.tar.gz`, size: relArchive.length, browser_download_url: 'https://pirate.example/a.tar.gz' }] });
   }
+  if (q.url === `${api}/contents?ref=release` && mode.dirStatus) {
+    r.statusCode = mode.dirStatus;
+    return r.end('{}');
+  }
+  if (q.url === `${api}/contents?ref=release` && mode.dirCut) return q.socket.destroy();
   if (q.url === `${api}/contents?ref=release` && mode.branch) return json([{ name: '.github', type: 'dir', size: 0 }, { name: 'notes.md', type: 'file', size: 10 }, { name: `rpm-proxy-${mode.branch}.tar.gz`, type: 'file', size: brArchive.length }]);
   if (q.url === `${api}/raw/notes.md?ref=release` && mode.branch) return r.end('- Nouveauté `branche`\n\n---\nArchive signée');
   if (q.url === `${api}/raw/rpm-proxy-${mode.branch}.tar.gz?ref=release`) return r.end(brArchive);
@@ -148,6 +153,16 @@ await check('release sans archive : rien à proposer ; étiquette invalide signa
   assert.match((await gh.check()).error, /inattendue/);
   use({});
   assert.match((await gh.check()).error, /introuvable/);
+});
+await check('panne à la lecture de la branche : signalée, au lieu de « dépôt introuvable »', async () => {
+  use({ dirStatus: 500 });
+  assert.match((await gh.check()).error, /a répondu 500/);
+  use({ dirCut: true });
+  assert.match((await gh.check()).error, /injoignable/);
+  use({ dirStatus: 500, release: '9.0.0' }); // une release suffit
+  const s = await gh.check();
+  assert.equal(s.error, null);
+  assert.equal(s.latest.version, '9.0.0');
 });
 await check('version plus ancienne : rien à proposer', async () => {
   use({ release: '0.9.0', branch: '1.0.0' });

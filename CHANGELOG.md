@@ -5,6 +5,7 @@
 - **Mises à jour depuis le dépôt de votre choix.** Paramètres → Mise à jour accepte maintenant l'adresse complète d'un dépôt GitHub, Forgejo ou Gitea, avec un jeton en lecture seule si le dépôt demande un compte. Par défaut, rien ne change : RPM utilise le dépôt officiel sur GitHub.
 - Dépôt en miroir : RPM trouve aussi les nouvelles versions quand le miroir ne recopie pas les releases.
 - Changer de serveur efface le jeton enregistré, pour ne jamais l'envoyer ailleurs.
+- Panel en anglais : les derniers textes et messages d'erreur de la page Mise à jour sont traduits.
 
 ## 1.0.0
 

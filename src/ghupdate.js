@@ -172,7 +172,8 @@ async function checkForgejo(src, token) {
       throw new Error('Réponse inattendue : cette adresse n\'est pas un dépôt Forgejo ou Gitea, ou une page de connexion la protège');
     }
   };
-  const [rel, dir] = await Promise.all([get('/releases/latest'), get('/contents?ref=release').catch(() => null)]);
+  let dirError = null; // panne à la lecture de la branche (404 : pas de branche, ce n'est pas une panne)
+  const [rel, dir] = await Promise.all([get('/releases/latest'), get('/contents?ref=release').catch((e) => { dirError = e; })]);
   if (!rel.ok && rel.status !== 404) throw new Error(explainForgejo(rel.status, !!token));
   const found = [];
   let badTag = null;
@@ -187,7 +188,8 @@ async function checkForgejo(src, token) {
     } else badTag = tag.slice(0, 40);
   }
   // Branche « release » (miroir) : l'archive signée et ses nouveautés (notes.md)
-  const files = dir?.ok ? await dir.json().catch(() => null) : null;
+  const files = dir?.ok ? await json(dir).catch((e) => { dirError = e; }) : null;
+  if (dir && !dir.ok && dir.status !== 404) dirError = new Error(explainForgejo(dir.status, !!token));
   let branch = null;
   for (const f of Array.isArray(files) ? files : []) {
     const version = /^rpm-proxy-(.+)\.tar\.gz$/.exec(String(f?.name))?.[1];
@@ -195,6 +197,7 @@ async function checkForgejo(src, token) {
     branch = { version, name: `RPM ${version}`, publishedAt: null, url: `${src.web}/src/branch/release`, notes: [], asset: { id: null, size: Number(f.size) || 0, url: `${api}/raw/${f.name}?ref=release` }, via: 'branch' };
   }
   if (branch) found.push(branch);
+  if (!found.length && badTag === null && dirError) throw dirError;
   if (!found.length) throw new Error(badTag !== null ? `Étiquette de release inattendue : ${badTag}` : explainForgejo(404, !!token));
   // La plus récente qui a une archive ; à égalité, la vraie release (première de la liste)
   const usable = found.filter((x) => x.asset);
