@@ -1948,7 +1948,7 @@
                       </div>
                     </template>
 
-                    <!-- Mises à jour publiées sur GitHub -->
+                    <!-- Mises à jour publiées sur GitHub, Forgejo ou Gitea -->
                     <div class="gh-upd mb-4" x-show="upd?.state !== 'running'">
                       <template x-if="gh?.available &amp;&amp; !updStaged">
                         <div class="gh-new mb-3">
@@ -1960,15 +1960,15 @@
                           <ul class="small text-secondary mb-2 ps-3" x-show="gh.latest.notes.length"><template x-for="(l, i) in gh.latest.notes" :key="i"><li x-text="l"></li></template></ul>
                           <div class="btn-list">
                             <button type="button" class="btn btn-accent" @click="ghInstall()" :disabled="updBusy"><i class="ti me-1" :class="ghBusy === 'download' ? 'ti-loader-2 upd-spin' : 'ti-cloud-download'"></i><span x-text="ghBusy === 'download' ? 'Téléchargement et vérification…' : 'Télécharger ' + gh.latest.version"></span></button>
-                            <a class="btn" :href="gh.latest.url" target="_blank" rel="noreferrer" x-show="gh.latest.url"><i class="ti ti-brand-github me-1"></i>Voir sur GitHub</a>
+                            <a class="btn" :href="gh.latest.url" target="_blank" rel="noreferrer" x-show="gh.latest.url"><i class="ti me-1" :class="gh.kind === 'forgejo' ? 'ti-git-branch' : 'ti-brand-github'"></i><span x-text="gh.kind === 'forgejo' ? 'Voir sur le dépôt' : 'Voir sur GitHub'"></span></a>
                           </div>
                           <div class="small text-secondary mt-2" x-text="ghSize(gh.latest.asset?.size) + ' · signature vérifiée avant l\'installation'"></div>
                         </div>
                       </template>
                       <div class="d-flex flex-wrap align-items-center gap-2">
-                        <i class="ti ti-brand-github fs-2 text-secondary"></i>
-                        <div class="me-auto small">
-                          <div><span class="font-monospace" x-text="gh?.repo"></span><span class="badge bg-secondary-lt ms-2" x-show="gh?.hasToken"><i class="ti ti-key me-1"></i>jeton</span></div>
+                        <i class="ti fs-2 text-secondary" :class="gh?.kind === 'forgejo' ? 'ti-git-branch' : 'ti-brand-github'"></i>
+                        <div class="me-auto small" style="min-width:0">
+                          <div><span class="font-monospace text-break" x-text="gh?.repo"></span><span class="badge bg-secondary-lt ms-2" x-show="gh?.hasToken"><i class="ti ti-key me-1"></i>jeton</span></div>
                           <div class="text-secondary">
                             <template x-if="gh?.error"><span class="text-orange" x-text="gh.error"></span></template>
                             <template x-if="!gh?.error &amp;&amp; gh?.checkedAt"><span x-text="(gh.available ? 'Nouvelle version publiée' : `À jour · dernière publiée ${gh.latest?.version || '?'}`) + ' · vérifié ' + fmtAgo(gh.checkedAt)"></span></template>
@@ -1976,13 +1976,13 @@
                           </div>
                         </div>
                         <button type="button" class="btn btn-sm" @click="ghCheck()" :disabled="!!ghBusy"><i class="ti me-1" :class="ghBusy === 'check' ? 'ti-loader-2 upd-spin' : 'ti-refresh'"></i>Vérifier</button>
-                        <button type="button" class="btn btn-sm btn-icon" title="Source des mises à jour" @click="ghEdit = !ghEdit; if (ghEdit) ghForm = { repo: gh?.repo || '', token: '', enabled: gh?.enabled !== false }"><i class="ti ti-settings"></i></button>
+                        <button type="button" class="btn btn-sm btn-icon" title="Source des mises à jour" @click="ghEdit = !ghEdit; if (ghEdit) ghForm = { repo: gh?.repoUrl || '', token: '', enabled: gh?.enabled !== false }"><i class="ti ti-settings"></i></button>
                       </div>
                       <template x-if="ghEdit">
                         <form class="border rounded p-3 mt-3" @submit.prevent="ghSave()">
                           <div class="row g-2">
-                            <div class="col-md-5"><label class="form-label">Dépôt GitHub</label><input type="text" class="form-control font-monospace" x-model="ghForm.repo" placeholder="propriétaire/dépôt" autocomplete="off" spellcheck="false"></div>
-                            <div class="col-md-7"><label class="form-label">Jeton <span class="text-secondary fw-normal">(seulement si le dépôt est privé)</span></label><input type="password" class="form-control font-monospace" x-model="ghForm.token" :placeholder="gh?.hasToken ? '•••••• enregistré (laisser vide pour garder)' : 'github_pat_…'" autocomplete="new-password" spellcheck="false"><small class="form-hint">Inutile pour un dépôt public. Sinon : jeton « fine-grained », <em>Contents</em> en lecture seule. <a href="#" x-show="gh?.hasToken" @click.prevent="ghClearToken()">Effacer le jeton</a></small></div>
+                            <div class="col-12"><label class="form-label">Adresse du dépôt</label><input type="text" inputmode="url" class="form-control font-monospace" x-model="ghForm.repo" placeholder="https://github.com/R0B0TB0SS/rpm-proxy" autocomplete="off" autocapitalize="none" spellcheck="false"><small class="form-hint">GitHub, Forgejo ou Gitea. Seules les archives signées par une clé reconnue sont acceptées, quel que soit le dépôt. <a href="#" x-show="ghForm.repo !== 'https://github.com/R0B0TB0SS/rpm-proxy'" @click.prevent="ghForm.repo = 'https://github.com/R0B0TB0SS/rpm-proxy'">Remettre le dépôt officiel</a></small></div>
+                            <div class="col-12"><label class="form-label">Jeton <span class="text-secondary fw-normal">(seulement si le dépôt est privé ou demande un compte)</span></label><input type="password" class="form-control font-monospace" x-model="ghForm.token" :placeholder="gh?.hasToken ? '•••••• enregistré (laisser vide pour garder)' : ''" autocomplete="new-password" spellcheck="false"><small class="form-hint">Lecture seule : « Contents » sur GitHub, « repository » sur Forgejo ou Gitea. Changer de serveur efface le jeton enregistré. <a href="#" x-show="gh?.hasToken" @click.prevent="ghClearToken()">Effacer le jeton</a></small></div>
                           </div>
                           <label class="form-check form-switch mt-3 mb-3"><input class="form-check-input" type="checkbox" x-model="ghForm.enabled"><span class="form-check-label">Vérifier automatiquement (toutes les 6 h)</span></label>
                           <div class="btn-list"><button type="submit" class="btn btn-accent" :disabled="!!ghBusy">Enregistrer</button><button type="button" class="btn" @click="ghEdit = false">Annuler</button></div>

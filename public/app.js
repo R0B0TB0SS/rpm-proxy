@@ -1,5 +1,5 @@
 // Interface RPM — mise en page calquée sur Nginx Proxy Manager 2.17 (Tabler), pilotée par Alpine.js
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 
 const blank = {
   proxy: () => ({ domains: [], forwardScheme: 'http', forwardHost: '', forwardPort: 80, certificateId: '', accessListId: '', sslForced: false, http2: false, hsts: false, hstsSubdomains: false, websockets: false, blockExploits: false, cachingEnabled: false, advancedConfig: '', locations: [], enabled: true, geo: { mode: 'off', countries: [] }, forwardAuth: { enabled: false, provider: 'authentik', url: '', excludePaths: [] } }),
@@ -150,7 +150,7 @@ window.rpmApp = () => ({
   upd: null,
   updStaged: null,
   updBusy: false,
-  gh: null, // mises à jour publiées sur GitHub
+  gh: null, // mises à jour publiées (GitHub, Forgejo, Gitea)
   defaultPreview: false,
   errPreview: false,
   globalErrorPageOn: false,
@@ -234,7 +234,7 @@ window.rpmApp = () => ({
     this.auth = await (await fetch('/api/auth/status')).json();
     // Fonctions du nginx installé (HTTP/3…)
     if (this.auth.authenticated) this.api('GET', '/api/caps').then((c) => (this.caps = c)).catch(() => {});
-    // Nouvelle version publiée sur GitHub : signalée aux administrateurs
+    // Nouvelle version publiée : signalée aux administrateurs
     if (this.auth.authenticated && this.auth.user?.role === 'admin') this.loadGh();
     // Lecture seule : les commandes de modification (classe « w ») sont masquées
     document.body.classList.toggle('ro', this.auth.user?.role === 'viewer');
@@ -2113,11 +2113,11 @@ window.rpmApp = () => ({
       return null;
     }
   },
-  // ------------------------------ Mises à jour GitHub ------------------------------
+  // ------------------------------ Mises à jour (GitHub, Forgejo, Gitea) ------------------------------
   async loadGh() {
     try {
       this.gh = await this.api('GET', '/api/update/github');
-      if (!this.ghEdit) this.ghForm = { repo: this.gh.repo, token: '', enabled: this.gh.enabled };
+      if (!this.ghEdit) this.ghForm = { repo: this.gh.repoUrl, token: '', enabled: this.gh.enabled };
     } catch { /* pas administrateur ou panel en redémarrage */ }
   },
   async ghCheck() {
@@ -2138,7 +2138,7 @@ window.rpmApp = () => ({
       if (this.ghForm.token) body.token = this.ghForm.token;
       this.gh = await this.api('PUT', '/api/update/github', body);
       this.ghEdit = false;
-      this.ghForm = { repo: this.gh.repo, token: '', enabled: this.gh.enabled };
+      this.ghForm = { repo: this.gh.repoUrl, token: '', enabled: this.gh.enabled };
       this.toast(this.gh.error ? `Enregistré, mais : ${this.gh.error}` : 'Source des mises à jour enregistrée', !!this.gh.error);
     } catch (e) {
       this.toast(e.message, true);
@@ -2148,7 +2148,7 @@ window.rpmApp = () => ({
   async ghClearToken() {
     try {
       this.gh = await this.api('PUT', '/api/update/github', { clearToken: true });
-      this.toast('Jeton GitHub effacé');
+      this.toast('Jeton effacé');
     } catch (e) {
       this.toast(e.message, true);
     }

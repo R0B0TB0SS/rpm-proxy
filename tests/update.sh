@@ -132,8 +132,21 @@ http.createServer((q, r) => {
 }).listen(8095, '127.0.0.1');
 http.createServer((q, r) => { fs.writeFileSync(`${U}/gh-dl-auth`, q.headers.authorization || 'aucun'); r.end(fs.readFileSync(`${U}/gh-${q.url.split('/').pop()}.tar.gz`)); }).listen(8096, '127.0.0.1');
 EOF
+# Forgejo simulé (miroir) : compte obligatoire, aucune release, archive dans la branche « release »
+cat > $U/mock-forgejo.mjs <<'EOF'
+import http from 'node:http'; import fs from 'node:fs';
+const U = '/tmp/ut', T = 'token ' + 'f'.repeat(40), A = '/api/v1/repos/moi/rpm-proxy';
+http.createServer((q, r) => {
+  fs.appendFileSync(`${U}/fj-auth`, `${q.headers.authorization || 'aucun'}\n`);
+  if (q.headers.authorization !== T) { r.statusCode = 403; return r.end('{}'); }
+  if (q.url === `${A}/contents?ref=release`) return r.end(JSON.stringify([{ name: 'rpm-proxy-99.0.0b.tar.gz', type: 'file', size: fs.statSync(`${U}/gh-ok.tar.gz`).size }]));
+  if (q.url === `${A}/raw/rpm-proxy-99.0.0b.tar.gz?ref=release`) return r.end(fs.readFileSync(`${U}/gh-ok.tar.gz`));
+  r.statusCode = 404; r.end('{}');
+}).listen(8094, '127.0.0.1');
+EOF
+node $U/mock-forgejo.mjs & FP=$!
 node $U/mock-github.mjs & GP=$!
-trap 'kill $HP $GP 2>/dev/null; pkill -f "node src/index.js serve" 2>/dev/null' EXIT
+trap 'kill $HP $GP $FP 2>/dev/null; pkill -f "node src/index.js serve" 2>/dev/null' EXIT
 mkrel 99.0.0b $U/build/rpm-proxy; $UPD sign $U/build/rpm-proxy $U/keys/test.pem >/dev/null; pack $U/build/rpm-proxy $U/gh-ok.tar.gz
 cp $U/gh-ok.tar.gz $U/gh-old.tar.gz
 echo "// ajout pirate" >> $U/build/rpm-proxy/src/index.js; pack $U/build/rpm-proxy $U/gh-pirate.tar.gz
@@ -153,6 +166,12 @@ echo noasset > $U/gh-mode
 check "GitHub : release sans archive signalée" '[[ $(api -X POST $A/api/update/github/install) == *"ne contient pas rpm-proxy-99.0.0b.tar.gz"* ]]'
 echo old > $U/gh-mode
 check "GitHub : release plus ancienne que la version installée → rien à proposer" '[[ $(api -X POST $A/api/update/github/check) == *"\"available\":false"* ]]'
+FJ=$(J2 -X PUT -d '{"repo":"http://127.0.0.1:8094/moi/rpm-proxy"}' $A/api/update/github)
+check "Forgejo : changer de serveur efface le jeton GitHub, qui n est pas envoyé au nouveau" '[[ $FJ == *"\"hasToken\":false"* && $FJ == *"demande un compte"* ]] && [[ $(sort -u $U/fj-auth) == aucun ]]'
+FJ=$(J2 -X PUT -d "{\"token\":\"$(printf 'f%.0s' {1..40})\"}" $A/api/update/github)
+check "Forgejo : miroir sans release, nouvelle version trouvée dans la branche, jeton jamais renvoyé" '[[ $FJ == *"\"kind\":\"forgejo\""* && $FJ == *"\"available\":true"* && $FJ == *"\"version\":\"99.0.0b\""* && $FJ != *ffffffffff* && $(api $A/api/settings) != *ffffffffff* ]]'
+check "Forgejo : archive téléchargée et préparée (signature vérifiée)" '[[ $(api -X POST $A/api/update/github/install) == *"\"version\":\"99.0.0b\""*"\"signed\":true"* ]]'
+J2 -X PUT -d '{"repo":"https://github.com/robotboss/rpm-proxy","token":"github_pat_TEST0000000000000000000000"}' $A/api/update/github >/dev/null
 echo ok > $U/gh-mode; rm -f $U/gh-dl-auth
 INFO=$(api -X POST $A/api/update/github/install)
 ID=$(echo "$INFO" | node -pe "JSON.parse(require('fs').readFileSync(0)).id")

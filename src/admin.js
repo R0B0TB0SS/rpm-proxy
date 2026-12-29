@@ -1698,7 +1698,7 @@ export function buildAdmin() {
     return hostsurge.status();
   });
 
-  // Mises à jour publiées sur GitHub : l'archive téléchargée suit le même circuit que l'envoi manuel
+  // Mises à jour publiées sur GitHub, Forgejo ou Gitea : l'archive téléchargée suit le même circuit que l'envoi manuel
   // (signature vérifiée par l'assistant root, puis confirmation de l'administrateur avant installation).
   ghupdate.start(RPM_VERSION);
   app.get('/api/update/github', async () => ghupdate.status());
@@ -1709,13 +1709,16 @@ export function buildAdmin() {
     const next = { ...cur };
     if (b.enabled !== undefined) next.enabled = v.bool(b.enabled);
     if (b.repo !== undefined) {
-      const repo = String(b.repo).trim().replace(/^https:\/\/github\.com\//i, '').replace(/\.git$|\/+$/g, '');
-      if (!ghupdate.REPO_RE.test(repo)) throw new v.ValidationError('Dépôt GitHub invalide : propriétaire/dépôt');
-      next.repo = repo;
+      const src = ghupdate.parseRepo(b.repo);
+      if (!src) throw new v.ValidationError('Adresse de dépôt invalide : https://serveur/propriétaire/dépôt (http seulement sur le réseau local)');
+      // Le jeton appartient à un serveur : il n'est jamais envoyé à un autre
+      if (src.host !== ghupdate.parseRepo(cur.repo || ghupdate.DEFAULT_REPO)?.host) next.token = '';
+      next.repo = src.value;
     }
     if (b.token) {
       const t = String(b.token).trim();
-      if (!/^(github_pat_|ghp_|gho_|ghs_)[A-Za-z0-9_]{20,255}$/.test(t)) throw new v.ValidationError('Jeton GitHub invalide (github_pat_… ou ghp_…)');
+      const src = ghupdate.parseRepo(next.repo || ghupdate.DEFAULT_REPO);
+      if (!src || !ghupdate.validToken(src, t)) throw new v.ValidationError(src?.kind === 'forgejo' ? 'Jeton invalide pour ce dépôt (jeton Forgejo ou Gitea attendu)' : 'Jeton GitHub invalide (github_pat_… ou ghp_…)');
       next.token = t;
     }
     if (v.bool(b.clearToken)) next.token = '';
@@ -1734,7 +1737,7 @@ export function buildAdmin() {
       throw new v.ValidationError(e.message);
     }
     const r = await updCall({ action: 'update-stage', archive: dl.buf.toString('base64') });
-    audit(req, 'mise à jour téléchargée depuis GitHub', `${r.info.version} (signée ${r.info.keyName})`);
+    audit(req, ghupdate.status().kind === 'forgejo' ? 'mise à jour téléchargée depuis le dépôt configuré' : 'mise à jour téléchargée depuis GitHub', `${r.info.version} (signée ${r.info.keyName})`);
     return r.info;
   });
 

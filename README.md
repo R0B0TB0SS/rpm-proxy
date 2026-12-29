@@ -113,17 +113,26 @@ Le panel et la commande sont **indépendants** — l'un fonctionne même si l'au
 
 | Méthode | Comment | Remarques |
 |---|---|---|
-| **Panel, depuis GitHub** (0.7.5) | Paramètres → **Mise à jour** : une nouvelle release est signalée, « Télécharger » puis « Installer » | vérification toutes les 6 h de la dernière release de [R0B0TB0SS/rpm-proxy](https://github.com/R0B0TB0SS/rpm-proxy/releases) ; dépôt modifiable, jeton seulement pour un dépôt privé (*Contents* en lecture seule). Si l'API GitHub refuse pour cause de limite de requêtes, la version et l'archive sont lues sur les pages publiques du dépôt |
+| **Panel, depuis un dépôt** (0.7.5) | Paramètres → **Mise à jour** : une nouvelle release est signalée, « Télécharger » puis « Installer » | vérification toutes les 6 h de la dernière release de [R0B0TB0SS/rpm-proxy](https://github.com/R0B0TB0SS/rpm-proxy/releases) ; dépôt modifiable (voir [Utiliser un autre dépôt](#utiliser-un-autre-dépôt-depuis-101)), jeton seulement pour un dépôt privé (*Contents* en lecture seule). Si l'API GitHub refuse pour cause de limite de requêtes, la version et l'archive sont lues sur les pages publiques du dépôt |
 | **Panel, à la main** | Paramètres → **Mise à jour** : déposez `rpm-proxy-X.Y.Z.tar.gz`, lisez les nouveautés, cliquez « Installer » | administrateurs connectés seulement (pas avec un jeton d'API) ; archives **signées** uniquement |
 | **Commande** | dans le conteneur, en root : `rpm-proxy update /root/rpm-proxy-X.Y.Z.tar.gz` | fonctionne même si le service RPM ou l'assistant root est arrêté ; `--oui` pour ne pas confirmer ; `--non-signee` pour installer une archive non signée dont vous êtes sûr |
 
-GitHub ne sert qu'au transport : l'archive téléchargée passe par la même vérification que celle déposée à la main. Dans tous les cas, RPM :
+Le dépôt ne sert qu'au transport : l'archive téléchargée passe par la même vérification que celle déposée à la main. Dans tous les cas, RPM :
 1. vérifie la **signature** (Ed25519) et que chaque fichier correspond au manifeste signé — archive modifiée, fichier ajouté, chemin `../` ou lien vers l'extérieur : refusée ;
 2. **sauvegarde** le code, les données et `/etc/rpm-proxy` dans `/var/lib/rpm-proxy-updates/backups` (3 dernières gardées) ;
 3. lance `install.sh` de la nouvelle version, puis **contrôle** que le service répond, avec la bonne version, et que `nginx -t` passe ;
 4. sinon **revient automatiquement** à la sauvegarde (code et données).
 
 Secours : `rpm-proxy lockdown-off` désactive le mode urgence. Autres commandes : `rpm-proxy rollback [version]` (revenir à une sauvegarde, aussi possible depuis le panel), `rpm-proxy update-status` (état, sauvegardes, historique), `rpm-proxy trust-key <cle.pub>` (ajouter une clé de signature de confiance dans `/etc/rpm-proxy/update-keys/`). Journaux : `/var/lib/rpm-proxy-updates/logs/` (lisibles aussi depuis le panel).
+
+#### Utiliser un autre dépôt (depuis 1.0.1)
+
+Paramètres → **Mise à jour** → roue dentée : indiquez l'adresse complète du dépôt, par exemple `https://git.exemple.be/moi/rpm-proxy`. RPM accepte GitHub, Forgejo et Gitea.
+
+- **Jeton** : nécessaire si le dépôt est privé ou si le serveur demande un compte. Sur Forgejo ou Gitea, créez-le avec le seul droit `repository` en lecture, de préférence depuis un compte réservé à cet usage. Il n'est jamais renvoyé au navigateur, et il est effacé si vous changez de serveur.
+- **`http://`** est accepté seulement pour une adresse du réseau local. Sinon, il faut `https://` avec un certificat reconnu.
+- **Miroir** : un miroir Forgejo ou Gitea recopie les branches, mais pas les releases ajoutées ensuite ni leurs archives. RPM lit donc aussi la branche `release`, qui contient l'archive signée de la dernière version. Une nouvelle version apparaît après la synchronisation du miroir.
+- La signature est vérifiée de la même façon, quel que soit le dépôt.
 
 Le passage à 0.7.0 lui-même se fait encore par la méthode ci-dessous (les versions précédentes n'ont pas la mise à jour intégrée).
 

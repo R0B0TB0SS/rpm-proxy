@@ -32,7 +32,7 @@ export const defaultSettings = () => ({
   challengeGlobal: { mode: 'off', countries: [], difficulty: 'normal', hours: 24, excludePaths: [], allowBots: true },
   geoOverrides: [], // corrections de localisation : [{ cidr, country, note }]
   geoAutoUpdate: true, // base IP → pays mise à jour chaque mois (DB-IP)
-  // Mises à jour publiées sur GitHub : vérification toutes les 6 h, jeton facultatif (dépôt privé)
+  // Mises à jour publiées sur GitHub (ou Forgejo / Gitea : adresse complète) : vérification toutes les 6 h, jeton facultatif
   githubUpdate: { enabled: true, repo: 'R0B0TB0SS/rpm-proxy', token: '' },
   crowdsec: {
     enabled: true,
