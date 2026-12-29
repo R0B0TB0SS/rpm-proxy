@@ -58,7 +58,7 @@ const cases = {
 };
 for (const [fr, en] of Object.entries(cases)) check(fr, () => assert.equal(window.rpmT(fr), en));
 check('messages d\'erreur fixes de src/ghupdate.js tous traduits', () => {
-  const src = read('src/ghupdate.js');
+  const src = read('src/ghupdate.js').replace(/^\s*\/\/.*$/gm, ''); // sans les commentaires
   const texts = [...src.matchAll(/'((?:[^'\\\n]|\\.)*)'/g)].map((m) => m[1].replace(/\\'/g, "'")).filter((x) => /^[A-ZÀ-Ý][a-zà-ÿA-Z]+ .*[a-zà-ÿ]/.test(x));
   assert.ok(texts.length > 15, `${texts.length} textes trouvés`);
   const missing = texts.filter((x) => window.rpmT(x) === x);
