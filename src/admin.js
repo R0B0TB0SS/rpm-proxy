@@ -562,8 +562,9 @@ export const ROLES = { admin: 'Administrateur', manager: 'Gestionnaire', viewer:
 const RANK = { viewer: 1, manager: 2, admin: 3 };
 // Réservé aux administrateurs : comptes, paramètres, diagnostic, application manuelle de nginx
 const ADMIN_ONLY = [/^\/api\/notify(\/|$)/, /^\/api\/ct\/settings$/, /^\/api\/lockdown(\/|$)/, /^\/api\/users(\/|$)/, /^\/api\/settings(\/|$)/, /^\/api\/crowdsec\/settings$/, /^\/api\/crowdsec\/blocklists\//, /^\/api\/diagnostic$/, /^\/api\/nginx\//, /^\/api\/geo\/(update|reset)$/];
-// Accessible à tous pour leur propre compte (pas avec un jeton d'API)
-const SELF = [/^\/api\/me$/, /^\/api\/tokens(\/|$)/];
+// Accessible à tous pour leur propre compte, double authentification comprise (pas avec un jeton d'API : un jeton
+// volé remplacerait sinon la double authentification du compte)
+const SELF = [/^\/api\/me(\/|$)/, /^\/api\/tokens(\/|$)/];
 
 export function allowed(role, method, pathname, viaToken = false) {
   if (SELF.some((r) => r.test(pathname))) return !viaToken;

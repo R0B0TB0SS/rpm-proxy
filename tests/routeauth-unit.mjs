@@ -3,10 +3,12 @@
 // une telle adresse échappait au contrôle de session (création d'un administrateur sans connexion) et aux rôles.
 // Panel construit en mémoire (app.inject) avec des données jetables : aucun service ni nginx n'est démarré.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rpm-routeauth-'));
 process.env.RPM_DATA_DIR = dir;
@@ -85,6 +87,27 @@ try {
   store.data.sessions.push({ id: sha('s-pw'), userId: 4, method: 'password', createdAt: Date.now(), expiresAt: Date.now() + 3600e3 });
   assert.equal(await call('GET', '/api/proxy-hosts', { s: 's-pw' }), 403);
   assert.equal(await call('GET', '/api/me/2fa', { s: 's-pw' }), 200);
+
+  // Double authentification avec un jeton d'API (même administrateur) : refusée, le compte reste inchangé
+  const FULL_TOKEN = 'rpm_complet00000000000000000000000000';
+  store.data.apiTokens.push({ id: 11, userId: 4, name: 'complet', hash: sha(FULL_TOKEN), prefix: FULL_TOKEN.slice(0, 10), readOnly: false, allowedIps: [], createdAt: '', expiresAt: null });
+  assert.equal(await call('GET', '/api/proxy-hosts', { token: FULL_TOKEN }), 200);
+  assert.equal(await call('GET', '/api/me/2fa', { token: FULL_TOKEN }), 403);
+  for (const x of ['setup', 'enable', 'recovery', 'disable']) assert.equal(await call('POST', `/api/me/2fa/${x}`, { token: FULL_TOKEN, body: { code: '000000' } }), 403, `jeton : ${x}`);
+  const owner = store.data.users.find((u) => u.id === 4);
+  assert.ok(!owner.totp && !owner.totpPending, 'double authentification du compte inchangée');
+
+  // Compte « Lecture seule » : configure sa propre double authentification quand elle est obligatoire pour tous
+  store.settings.mfaRequired = 'all';
+  store.data.users.push({ id: 5, email: 'lecteur-pw@example.com', name: 'lecteur-pw', role: 'viewer', passwordHash: 'scrypt$x$y', disabled: false, createdAt: '' });
+  store.data.sessions.push({ id: sha('s-vpw'), userId: 5, method: 'password', createdAt: Date.now(), expiresAt: Date.now() + 3600e3 });
+  assert.equal(await call('GET', '/api/proxy-hosts', { s: 's-vpw' }), 403);
+  const setup = await app.inject({ method: 'POST', url: '/api/me/2fa/setup', cookies: { rpm_admin: 's-vpw' } });
+  assert.equal(setup.statusCode, 200);
+  const code = execFileSync(process.execPath, [fileURLToPath(new URL('./totp-code.mjs', import.meta.url)), setup.json().secret.replace(/ /g, '')], { encoding: 'utf8' }).trim();
+  assert.equal(await call('POST', '/api/me/2fa/enable', { s: 's-vpw', body: { code } }), 200);
+  assert.equal(await call('GET', '/api/proxy-hosts', { s: 's-vpw' }), 200);
+  assert.equal(await call('POST', '/api/proxy-hosts', { s: 's-vpw', body: {} }), 403, 'toujours en lecture seule');
 
   // En-têtes de sécurité et cache
   const r = await app.inject({ method: 'GET', url: '/api/auth/status' });

@@ -1,5 +1,11 @@
 # Nouveautés de RPM
 
+## 1.0.1a
+
+- **Sécurité : un jeton d'API ne peut plus toucher à la double authentification de son compte.** Avant, un jeton volé (hors lecture seule, d'un gestionnaire ou d'un administrateur) permettait de la remplacer sans mot de passe.
+- Un compte « Lecture seule » peut activer sa double authentification. Il restait bloqué quand elle était obligatoire pour tous.
+- Nouveau guide de l'API : `docs/API.md`, avec des exemples prêts à copier.
+
 ## 1.0.1
 
 - **Mises à jour depuis le dépôt de votre choix.** Paramètres → Mise à jour accepte maintenant l'adresse complète d'un dépôt GitHub, Forgejo ou Gitea, avec un jeton en lecture seule si le dépôt demande un compte. Par défaut, rien ne change : RPM utilise le dépôt officiel sur GitHub.
