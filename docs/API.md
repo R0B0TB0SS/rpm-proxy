@@ -77,8 +77,10 @@ Un jeton cesse de fonctionner s'il est révoqué, régénéré ou expiré, et si
 | `403` | rôle insuffisant, adresse IP non autorisée, client bloqué par CrowdSec, ou mode urgence actif |
 | `404` | élément ou route introuvable |
 | `409` | élément encore utilisé (certificat, liste d'accès) |
+| `413` | corps de plus de 1 Mo |
 | `422` | configuration refusée par nginx |
 | `500` | erreur interne : `journalctl -u rpm-proxy` |
+| `502` | fournisseur OpenID injoignable (test du SSO) |
 
 Avec un compte SSO, une modification peut aussi être refusée si le fournisseur d'identité ne confirme pas le compte.
 
@@ -165,10 +167,10 @@ curl -s -X POST "$RPM_URL/api/proxy-hosts/bulk" \
 ```bash
 curl -s -X POST "$RPM_URL/api/proxy-hosts/12/schedule" \
   -H "Authorization: Bearer $RPM_TOKEN" -H "Content-Type: application/json" \
-  -d '{"disableAt": "2026-12-31T18:00:00+01:00"}'
+  -d '{"disableAt": "2027-12-31T18:00:00+01:00"}'
 ```
 
-La date doit être entre 1 minute et 5 ans dans le futur. `{"disableAt": null}` annule.
+Remplacez la date par la vôtre. Elle doit être entre 1 minute et 5 ans dans le futur. `{"disableAt": null}` annule.
 
 ### Bloquer puis débloquer une adresse
 
@@ -246,7 +248,7 @@ curl -s -G "$RPM_URL/api/dashboard/stats" -H "Authorization: Bearer $RPM_TOKEN" 
 ```
 
 - `field` : `host`, `ip`, `country`, `status`, `path`, `browser`, `os`, `device` ou `block`.
-- `op` : `eq` (égal) ou `ne` (différent). Un filtre invalide est ignoré.
+- `op` : `eq` (égal) ou `ne` (différent). Un champ inconnu ou une valeur invalide est ignoré ; un `op` inconnu est traité comme `eq`.
 
 Les résultats sont gardés 60 secondes ; `fresh=1` force une nouvelle lecture.
 
@@ -434,7 +436,7 @@ Actions groupées : `enable`, `disable`, `delete`, `access-list` (`value` : id d
 | `PUT /api/settings/geo` | A | `mode` (`off`, `allow`, `deny`), `countries`, `panel` |
 | `PUT /api/settings/geo-data` | A | `overrides`, `autoUpdate` |
 | `PUT /api/settings/security` | A | `mfaRequired` : `off`, `admins` ou `all` |
-| `PUT /api/settings/sso` | A | fournisseur OpenID |
+| `PUT /api/settings/sso` | A | fournisseur OpenID : `{"oidc": {"issuer": …, "clientId": …}}`, et `localLoginEnabled` à côté de `oidc` |
 | `POST /api/settings/sso/test` | A | tester un fournisseur : `issuer`, `clientId` |
 | `GET /api/challenge/global` | L | lire la règle globale du défi |
 | `GET /api/ratelimit/global` | L | lire la limitation globale |
@@ -502,7 +504,7 @@ Le plus simple pour connaître la forme exacte d'un réglage : faites-le une foi
 
 ### Stream
 
-`incomingPort`, `forwardHost` et `forwardPort` sont **requis**. Autres champs : `tcp` (`true` par défaut), `udp`, `certificateId` (TCP seulement), `sni`, `enabled`, `disableAt`. Les ports 80, 443 et celui du panel sont réservés.
+`incomingPort`, `forwardHost` et `forwardPort` sont **requis**. Autres champs : `tcp` (`true` par défaut), `udp`, `certificateId` (TCP seulement), `sni`, `enabled`, `disableAt`. Les ports 80, 443, celui du panel et le port de sonde interne de nginx sont réservés.
 
 `sni` a la forme `{ "enabled": true, "routes": [{ "domains": ["a.exemple.be"], "forwardHost": "192.168.1.30", "forwardPort": 443 }] }`. Il exige TCP seul, sans certificat.
 
@@ -543,7 +545,7 @@ export function signatureValide(corpsBrut, entete, secret) {
 | « Session expirée, reconnectez-vous. » | l'en-tête manque ou est mal écrit : `Authorization: Bearer rpm_…` |
 | « Jeton d'API invalide, expiré ou révoqué. » | vérifiez le jeton et l'état de son compte |
 | « Jeton d'API non autorisé depuis l'adresse … » | ajoutez cette adresse au jeton dans le panel |
-| « Action non autorisée pour le rôle … » | le jeton est en lecture seule, ou le compte n'a pas le bon rôle |
+| « Action non autorisée pour le rôle … » | le jeton est en lecture seule, le compte n'a pas le bon rôle, ou la route est interdite à tout jeton (`/api/update…`) |
 | « Action impossible avec un jeton d'API. » | faites cette action dans le panel |
 | « Mode urgence actif … » | appelez l'API depuis le réseau local |
 | « Requête inter-sites refusée » ou « Origine de la requête refusée » | l'appel vient d'une page web : passez par un script ou un serveur |
