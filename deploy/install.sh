@@ -148,6 +148,7 @@ cat > /usr/local/bin/rpm-proxy <<'EOF'
 # Outil en ligne de commande (en root) :
 #   rpm-proxy reset-admin [email] | reset-2fa <email> | geo-off | lockdown-off | sso-verify-off | crowdsec-unban <ip|all> | apply | backup
 #   rpm-proxy update <archive.tar.gz> [--oui] [--non-signee] | rollback [version] | update-status | trust-key <cle.pub>
+#   rpm-proxy renumber [--apercu] [--oui] : remet en ordre les numéros des hôtes, streams, certificats…
 #   rpm-proxy host|stream|cert|link|export … : gestion par l'API du service en marche (rpm-proxy host --help)
 # Les commandes s'exécutent sous l'utilisateur rpm-proxy (les données gardent le bon propriétaire).
 set -a; . /etc/rpm-proxy/rpm-proxy.env; set +a
@@ -157,6 +158,9 @@ case "${1:-}" in
   # Mise à jour : en root, indépendante du service RPM et de l'assistant (fonctionne même s'ils sont arrêtés)
   update|rollback|update-status|trust-key)
     exec node /opt/rpm-proxy/deploy/updater.mjs "$@" ;;
+  # Numéros des éléments remis en ordre (1, 2, 3… par type) : en root, car les journaux sont renommés
+  renumber)
+    shift; exec node /opt/rpm-proxy/deploy/renumber.mjs "$@" ;;
   # Gestion par l'API du service : en root (lecture de la clé de l'instance, fichier d'export dans le dossier courant)
   host|stream|cert|link|export)
     exec node /opt/rpm-proxy/src/cli.js "$@" ;;

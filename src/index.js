@@ -30,7 +30,7 @@ function randomPassword() {
 async function ensureInitialAdmin() {
   if (store.data.users.length) return;
   const password = randomPassword();
-  store.data.users.push({ id: store.nextId(), email: 'admin@example.com', name: 'Administrateur', passwordHash: await hashPassword(password), disabled: false, createdAt: new Date().toISOString() });
+  store.data.users.push({ id: store.nextIdFor('users'), email: 'admin@example.com', name: 'Administrateur', passwordHash: await hashPassword(password), disabled: false, createdAt: new Date().toISOString() });
   store.save();
   const file = path.join(config.dataDir, 'initial-admin.txt');
   fs.writeFileSync(file, `E-mail : admin@example.com\nMot de passe : ${password}\n(Changez-le après la première connexion puis supprimez ce fichier.)\n`, { mode: 0o600 });
@@ -45,7 +45,7 @@ async function resetAdmin() {
   const password = randomPassword();
   let u = store.data.users.find((x) => x.email === email);
   if (!u) {
-    u = { id: store.nextId(), email, name: 'Administrateur', createdAt: new Date().toISOString() };
+    u = { id: store.nextIdFor('users'), email, name: 'Administrateur', createdAt: new Date().toISOString() };
     store.data.users.push(u);
   }
   u.passwordHash = await hashPassword(password);
@@ -232,6 +232,6 @@ switch (cmd) {
     console.log('Sauvegarde créée dans', path.join(config.dataDir, 'backups'));
     break;
   default:
-    console.log('Usage : rpm-proxy [serve|reset-admin [email]|apply|backup|crowdsec-unban <ip|all>|geo-off|lockdown-off|sso-verify-off|reset-2fa <e-mail>]\n       rpm-proxy host|stream|cert|link|export … (rpm-proxy host --help)');
+    console.log('Usage : rpm-proxy [serve|reset-admin [email]|apply|backup|renumber|crowdsec-unban <ip|all>|geo-off|lockdown-off|sso-verify-off|reset-2fa <e-mail>]\n       rpm-proxy host|stream|cert|link|export … (rpm-proxy host --help)');
     process.exit(1);
 }

@@ -307,6 +307,8 @@ rpm-proxy reset-admin moi@exemple.fr #   … pour un compte précis (créé s'il
 rpm-proxy reset-2fa moi@exemple.fr   # téléphone perdu et plus de codes de secours : retire la double authentification
 rpm-proxy apply                      # régénère et recharge toute la configuration nginx
 rpm-proxy backup                     # copie la base dans /var/lib/rpm-proxy/backups
+rpm-proxy renumber --apercu          # montre les numéros à remettre en ordre (1, 2, 3… par type), sans rien changer
+rpm-proxy renumber                   # les remet en ordre, après une sauvegarde complète (retour : rpm-proxy rollback)
 rpm-proxy crowdsec-unban 1.2.3.4     # débloque une adresse sans passer par le panel (ou « all » pour toutes)
 rpm-proxy geo-off                    # désactive le blocage par pays global
 rpm-proxy sso-verify-off             # arrête la vérification des comptes auprès du fournisseur SSO
@@ -319,6 +321,15 @@ certbot renew --dry-run              # teste le renouvellement automatique
 ```
 
 En cas de blocage, depuis l'hôte : `pct exec 120 -- rpm-proxy reset-admin`.
+
+### Remettre les numéros en ordre
+
+Avant la 1.0.3, les hôtes et les blocages CrowdSec partageaient un seul compteur : un nouvel hôte pouvait porter le n° 929. `rpm-proxy renumber` renumérote les hôtes, redirections, hôtes 404, streams, certificats, listes d'accès et comptes à partir de 1, par type et dans l'ordre de création. Chaque type a ensuite son propre compteur.
+
+- Tout suit : certificat et liste d'accès de chaque hôte, liens d'accès, sessions, jetons, journaux et statistiques. Le cache des hôtes est vidé.
+- Les sites restent en ligne ; le panel s'arrête quelques secondes. En cas d'échec, tout est remis comme avant.
+- Les journaux d'hôtes déjà supprimés prennent un numéro au-delà de 1 000 000, pour ne jamais être attribués à un hôte actuel.
+- **À adapter ensuite** : les scripts et intégrations qui utilisent un numéro dans l'API.
 
 ### Gestion par scripts (infrastructure as code)
 

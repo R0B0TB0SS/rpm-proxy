@@ -10,7 +10,7 @@ import { config } from './config.js';
 import { store } from './store.js';
 import * as v from './util.js';
 import { applyNginx, renderProxyHost, renderRedirectionHost, renderDeadHost, renderStream, nginxCaps, rateCfg, wafCfg, wafGlobal } from './nginx.js';
-import { DNS_PROVIDERS, KEY_TYPES, DEFAULT_KEY_TYPE, normalizeKeyType, publicCert, saveCustom, requestLetsEncrypt, revokeAndDelete, jobLog, refreshExpiry } from './certs.js';
+import { DNS_PROVIDERS, KEY_TYPES, DEFAULT_KEY_TYPE, normalizeKeyType, freeCertName, publicCert, saveCustom, requestLetsEncrypt, revokeAndDelete, jobLog, refreshExpiry } from './certs.js';
 import { beginLogin, completeLogin, ssoRole, resetOidcClient, testDiscovery, allowedOrigins, callbackUrl, endSessionUrl } from './oidc.js';
 import * as ssoVerify from './ssoverify.js';
 import { page, btn } from './pages.js';
@@ -936,7 +936,7 @@ export function buildAdmin() {
     if (!u && identity.email && identity.emailVerified) u = users.find((x) => x.email === identity.email);
     if (!u) {
       if (!store.settings.oidc.autoCreateAdmins) return deny(`Aucun compte administrateur n'existe pour ${identity.email || identity.sub}. Créez-le dans « Administrateurs » avec la même adresse e-mail.`);
-      u = { id: store.nextId(), email: identity.email || `${identity.sub}@oidc`, name: identity.name, role, passwordHash: null, disabled: false, createdAt: new Date().toISOString() };
+      u = { id: store.nextIdFor('users'), email: identity.email || `${identity.sub}@oidc`, name: identity.name, role, passwordHash: null, disabled: false, createdAt: new Date().toISOString() };
       users.push(u);
       store.audit(u.email, 'compte créé via SSO', `${identity.name} — ${ROLES[role]}`);
     }
@@ -1247,7 +1247,7 @@ export function buildAdmin() {
       return reply.type('text/plain').send(render(x).split(edgeKey('internal')).join('••••').split(edgeKey('challenge-cookie')).join('••••'));
     });
     app.post(`/api/${route}`, async (req) => mutate((d) => {
-      const x = { id: store.nextId(), ownerId: req.user.id, ...input(req.body || {}, null), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+      const x = { id: store.nextIdFor(key), ownerId: req.user.id, ...input(req.body || {}, null), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
       if (key === 'proxyHosts') removeHostCaches(x.id);
       d[key].push(x);
       audit(req, `${label} créé`, x.domains?.join(', ') || `port ${x.incomingPort}`);
@@ -1779,7 +1779,7 @@ export function buildAdmin() {
   app.post('/api/access-lists', async (req) => {
     const input = accessListInput(req.body || {}, null);
     return mutate((d) => {
-      const a = { id: store.nextId(), ownerId: req.user.id, ...input, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+      const a = { id: store.nextIdFor('accessLists'), ownerId: req.user.id, ...input, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
       d.accessLists.push(a);
       audit(req, "liste d'accès créée", a.name);
       return publicAccessList(a);
@@ -1823,7 +1823,7 @@ export function buildAdmin() {
     const b = req.body || {};
     if (b.provider === 'custom') {
       return mutate((d) => {
-        const c = { id: store.nextId(), provider: 'custom', niceName: String(b.niceName || '').trim() || 'Certificat importé', domains: [], status: 'valid', createdAt: new Date().toISOString() };
+        const c = { id: store.nextIdFor('certificates'), provider: 'custom', niceName: String(b.niceName || '').trim() || 'Certificat importé', domains: [], status: 'valid', createdAt: new Date().toISOString() };
         saveCustom(c, String(b.certificate || ''), String(b.certificateKey || ''), String(b.intermediate || ''));
         const info = publicCert(c).onDisk;
         c.domains = info?.names || [];
@@ -1845,8 +1845,9 @@ export function buildAdmin() {
     if (prop !== null && (!Number.isInteger(prop) || prop < 0 || prop > 3600)) throw new v.ValidationError('Délai de propagation DNS invalide (0 à 3600 secondes)');
     if (!store.settings.letsencryptEmail) throw new v.ValidationError('Renseignez d\'abord l\'e-mail Let\'s Encrypt (Paramètres → Général).');
     const c = await mutate((d) => {
+      const id = store.nextIdFor('certificates');
       const c = {
-        id: store.nextId(), provider: 'letsencrypt', niceName: domains[0], domains, dnsChallenge,
+        id, certName: freeCertName(id), provider: 'letsencrypt', niceName: domains[0], domains, dnsChallenge,
         dnsProvider: dnsChallenge ? provider : null, dnsCredentials: dnsChallenge ? String(b.dnsCredentials || '') : null,
         propagationSeconds: prop || null,
         staging: v.bool(b.staging), keyType: normalizeKeyType(b.keyType),
@@ -1922,7 +1923,7 @@ export function buildAdmin() {
     return mutate((d) => {
       const role = ROLES[b.role] ? b.role : 'admin';
       const disableAt = expiry.disableAtInput(b.disableAt);
-      const u = { id: store.nextId(), email, name: String(b.name || email).trim(), role, passwordHash, disabled: false, createdAt: new Date().toISOString(), ...(disableAt ? { disableAt } : {}) };
+      const u = { id: store.nextIdFor('users'), email, name: String(b.name || email).trim(), role, passwordHash, disabled: false, createdAt: new Date().toISOString(), ...(disableAt ? { disableAt } : {}) };
       d.users.push(u);
       audit(req, 'utilisateur créé', `${email} — ${ROLES[role]}${disableAt ? ` ; désactivation programmée le ${fmtWhen(disableAt)}` : ''}`);
       return publicUser(u);

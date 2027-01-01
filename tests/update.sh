@@ -82,7 +82,12 @@ check "historique : « annulée (retour arrière) »" '[[ $($UPD update-status) 
 echo "== Archive non signée, retour manuel, sauvegardes"
 mkrel 0.7.4 $U/build/rpm-proxy; pack $U/build/rpm-proxy $U/v074-ns.tar.gz
 check "commande : non signée installée seulement avec --non-signee" '[[ $($UPD update $U/v074-ns.tar.gz --oui --non-signee 2>&1) == *"Mise à jour réussie : RPM 0.7.4"* ]]'
+# Renumérotation faite depuis la sauvegarde : le retour arrière rend aussi leurs anciens numéros aux journaux
+export RPM_LOG_DIR=$U/nlogs; mkdir -p $RPM_LOG_DIR $U/updates/renumber
+echo '{"logs":{"proxy-host":{"2":1,"929":2}}}' > $U/updates/renumber/1.json; echo un > $RPM_LOG_DIR/proxy-host-1_access.log; echo deux > $RPM_LOG_DIR/proxy-host-2_access.log
 check "rpm-proxy rollback : version précédente rétablie" '[[ $($UPD rollback --oui 2>&1) == *"Version 0.7.1 rétablie"* ]] && [[ $(node -p "require(\"$U/opt/rpm-proxy/package.json\").version") == 0.7.1 ]]'
+check "rpm-proxy rollback : journaux renumérotés remis à leurs anciens numéros" '[[ $(cat $RPM_LOG_DIR/proxy-host-2_access.log) == un && $(cat $RPM_LOG_DIR/proxy-host-929_access.log) == deux && ! -e $RPM_LOG_DIR/proxy-host-1_access.log && ! -e $U/updates/renumber/1.json ]]'
+unset RPM_LOG_DIR
 check "3 sauvegardes conservées au plus" '[[ $(ls $U/updates/backups | wc -l) -le 3 ]]'
 
 echo "== Depuis le panel (API de RPM)"

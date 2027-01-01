@@ -92,6 +92,8 @@ Avec un compte SSO, une modification peut aussi être refusée si le fournisseur
 - redirection et hôte 404 : `crowdsec`, `disableAt` ;
 - stream : `sni`, `disableAt`.
 
+**Numéros.** Ils sont propres à chaque type : un hôte proxy et un stream peuvent tous deux porter le n° 3. La commande `rpm-proxy renumber` les change : relisez alors les listes, ou cherchez un hôte par son domaine.
+
 **Navigateur.** L'API refuse les requêtes venant d'un autre site. Appelez-la depuis un script ou un serveur, pas depuis le JavaScript d'une page web.
 
 ## Recettes

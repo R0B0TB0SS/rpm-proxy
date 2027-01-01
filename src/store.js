@@ -110,6 +110,7 @@ class Store {
       const raw = JSON.parse(fs.readFileSync(DB_FILE(), 'utf8'));
       this.data = { ...empty(), ...raw, settings: deepMerge(defaultSettings(), raw.settings || {}) };
     } else {
+      this.data.numbering = 1; // nouvelle installation : un compteur par type d'élément (voir nextIdFor)
       this.save();
     }
     if (!fs.existsSync(SECRET_FILE())) {
@@ -145,6 +146,16 @@ class Store {
 
   nextId() {
     return this.data.nextId++;
+  }
+
+  // Numéro d'un élément visible (hôte, stream, certificat, liste d'accès, compte) : un compteur par type, et jamais le
+  // numéro d'un élément supprimé. Une base d'avant la 1.0.3 garde le compteur commun jusqu'à « rpm-proxy renumber ».
+  nextIdFor(key) {
+    if (!this.data.numbering) return this.nextId();
+    const counters = (this.data.nextIds ??= {});
+    const id = Math.max(counters[key] || 1, ...(this.data[key] || []).map((x) => x.id + 1));
+    counters[key] = id + 1;
+    return id;
   }
 
   // Blocages CrowdSec : compteur à part, sinon chaque client bloqué ferait avancer le numéro du prochain hôte.

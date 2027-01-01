@@ -48,6 +48,15 @@ export function certName(cert) {
   return cert.certName || `rpm-${cert.id}`;
 }
 
+// Nom libre pour un nouveau certificat : après « rpm-proxy renumber », un certificat garde son ancien nom chez certbot,
+// et ce nom peut être celui que donnerait le nouveau numéro. Le réutiliser remplacerait le certificat de l'autre.
+export function freeCertName(id) {
+  const used = new Set(store.data.certificates.map(certName));
+  let n = id;
+  while (used.has(`rpm-${n}`) || fs.existsSync(path.join(config.letsencryptDir, 'live', `rpm-${n}`))) n += 1e6;
+  return `rpm-${n}`;
+}
+
 export function certFiles(cert) {
   if (cert.provider === 'letsencrypt') {
     const dir = path.join(config.letsencryptDir, 'live', certName(cert));

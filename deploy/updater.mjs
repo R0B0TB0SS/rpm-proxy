@@ -17,7 +17,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const E = process.env;
 export const P = {
@@ -320,6 +320,12 @@ function backup(reason) {
   return meta;
 }
 
+// Sauvegarde complète demandée par une autre commande root (deploy/renumber.mjs)
+export function backupNow(reason) {
+  ensureDirs();
+  return backup(reason);
+}
+
 // ---------------------------------------------------------------------------------------------------------
 // Installation, contrôle, retour arrière (exécuté par un processus détaché : RPM et l'assistant redémarrent)
 // ---------------------------------------------------------------------------------------------------------
@@ -364,6 +370,16 @@ async function restore(b, log, logFile) {
   if (!P.install) spawnSync('systemctl', ['stop', 'rpm-proxy']);
   const t = spawnSync('tar', ['-xzf', dir('backups', b.id, 'data.tar.gz'), '--absolute-names', '-C', '/'], { encoding: 'utf8' });
   if (t.status !== 0) log(`restauration des données : ${t.stderr.slice(0, 200)}`);
+  // Sauvegarde d'avant « rpm-proxy renumber » : les journaux retrouvent aussi leurs anciens numéros
+  try {
+    const mod = path.join(P.app, 'deploy', 'renumber.mjs');
+    if (t.status === 0 && fs.existsSync(mod)) {
+      const { undoAfterRestore } = await import(pathToFileURL(mod).href);
+      for (const m of undoAfterRestore({ dataDir: P.data, logDir: E.RPM_LOG_DIR || '/var/log/nginx/rpm', updates: P.updates })) log(m);
+    }
+  } catch (e) {
+    log(`numéros des journaux non rétablis : ${e.message}`);
+  }
   // L'installation de la sauvegarde remet aussi les services et l'assistant de cette version
   const code = await runInstall(dir('backups', b.id, 'app'), log, logFile);
   return code === 0 && (await healthy(b.version, log));
