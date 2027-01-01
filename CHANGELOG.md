@@ -1,5 +1,10 @@
 # Nouveautés de RPM
 
+## 1.0.3a
+
+- `rpm-proxy renumber` fonctionne avec le Node.js de Debian. La commande s'arrêtait aussitôt, sans rien modifier, avec l'erreur « setegid() disabled: io_uring may be enabled ».
+- Si seul le redémarrage de RPM échoue à la fin, le message le dit clairement, avec la commande à lancer.
+
 ## 1.0.3
 
 - **Streams avec routage SNI : option « Refuser tous les autres noms ».** Seuls les noms de domaine de vos routes passent. Toute autre connexion, ou une connexion sans nom, est fermée aussitôt au lieu d'aller à la destination par défaut, qui n'est alors plus demandée. L'option est désactivée par défaut : vos streams actuels ne changent pas.

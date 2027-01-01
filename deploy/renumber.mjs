@@ -88,30 +88,37 @@ const ls = (dir) => {
 };
 
 // ------------------------------------------------ Données ------------------------------------------------
-// Elles appartiennent à « rpm-proxy » : root les lit et les écrit sous cette identité (celle du dossier, dont le
-// parent est à root), pour qu'un lien posé là ne puisse jamais faire lire ou écrire root ailleurs.
-function asOwner(dataDir, fn) {
-  const st = fs.lstatSync(dataDir);
-  if (process.geteuid?.() !== 0 || st.uid === 0) return fn();
-  process.setegid(st.gid);
-  process.seteuid(st.uid);
-  try {
-    return fn();
-  } finally {
-    process.seteuid(0);
-    process.setegid(0);
+// Elles appartiennent à « rpm-proxy » : root les lit et les écrit par un programme lancé sous cette identité (celle du
+// dossier, dont le parent est à root), pour qu'un lien posé là ne puisse jamais faire lire ou écrire root ailleurs.
+// (process.seteuid ne convient pas : Node 20 le refuse quand io_uring peut être actif, CVE-2024-22017.)
+const DB_IO = `
+const fs = require('node:fs');
+const [file, tmp] = process.argv.slice(1);
+try {
+  if (tmp) {
+    fs.writeFileSync(tmp, fs.readFileSync(0), { mode: 0o600, flag: 'wx' });
+    fs.renameSync(tmp, file);
+  } else {
+    if (!fs.lstatSync(file).isFile()) throw new Error("db.json n'est pas un fichier ordinaire");
+    const data = fs.readFileSync(file);
+    for (let o = 0; o < data.length;) o += fs.writeSync(1, data, o);
   }
+} catch (e) {
+  fs.writeSync(2, e.message);
+  process.exit(1);
+}`;
+function dbIo(dataDir, text) {
+  const st = fs.lstatSync(dataDir);
+  const file = path.join(path.resolve(dataDir), 'db.json');
+  const args = ['-e', DB_IO, '--', file];
+  if (text !== undefined) args.push(`${file}.${crypto.randomBytes(6).toString('hex')}.tmp`);
+  const as = process.geteuid?.() === 0 && st.uid !== 0 ? { uid: st.uid, gid: st.gid } : {};
+  const r = spawnSync(process.execPath, args, { ...as, cwd: path.parse(file).root, input: text ?? '', encoding: 'utf8', maxBuffer: 1 << 30 });
+  if (r.status !== 0) throw new Error(`données de RPM : ${(r.stderr || r.error?.message || `arrêt ${r.signal || r.status}`).trim().slice(-400)}`);
+  return r.stdout;
 }
-const dbPath = (dataDir) => path.join(dataDir, 'db.json');
-const readDb = (dataDir) => asOwner(dataDir, () => {
-  if (!fs.lstatSync(dbPath(dataDir)).isFile()) throw new Error('db.json n\'est pas un fichier ordinaire');
-  return fs.readFileSync(dbPath(dataDir), 'utf8');
-});
-const writeDb = (dataDir, text) => asOwner(dataDir, () => {
-  const tmp = `${dbPath(dataDir)}.${crypto.randomBytes(6).toString('hex')}.tmp`;
-  fs.writeFileSync(tmp, text, { mode: 0o600, flag: 'wx' });
-  fs.renameSync(tmp, dbPath(dataDir));
-});
+const readDb = (dataDir) => dbIo(dataDir);
+const writeDb = (dataDir, text) => dbIo(dataDir, text);
 const writeRoot = (file, value) => {
   const tmp = `${file}.tmp`;
   fs.writeFileSync(tmp, typeof value === 'string' ? value : JSON.stringify(value), { mode: 0o600 });
@@ -365,7 +372,14 @@ async function main(argv) {
   };
   const r = execute(dirs, {
     stop: () => sh('systemctl', ['stop', 'rpm-proxy']),
-    start: () => sh('systemctl', ['start', 'rpm-proxy']),
+    // Un échec ici ne dit rien de la renumérotation, déjà faite ou annulée : signalé à part
+    start: () => {
+      try {
+        sh('systemctl', ['start', 'rpm-proxy']);
+      } catch (e) {
+        console.error(`RPM n'a pas redémarré (${e.message}). Lancez : systemctl start rpm-proxy`);
+      }
+    },
     apply: () => sh('/usr/local/bin/rpm-proxy', ['apply']),
     backup: () => console.log(`Sauvegarde : ${updater.backupNow('avant renumérotation').id}`),
     log: (m) => console.log(m),

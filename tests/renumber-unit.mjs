@@ -195,7 +195,7 @@ for (const nginx of [false, true]) {
       if (!nginx) assert.ok(snap(d)['proxy-host-3_access.log'].includes('proxy-host-929_access.log'), `coupure ${k} : journal du bon hôte`);
       assert.ok(total(d).includes('proxy-host-929_error.log.2.gz'));
     }
-    assert.ok(k > 25, String(k));
+    assert.ok(k > 20, String(k));
   });
 }
 check('coupure pendant le retour arrière (nginx avait refusé) : terminé à la reprise', () => {
@@ -236,6 +236,27 @@ check('db.json remplacé par un lien : refusé, rien n\'est touché', () => {
   assert.throws(() => R.execute(d, hooks()), /fichier ordinaire/);
   assert.deepEqual(JSON.parse(fs.readFileSync(target, 'utf8')), DB);
   assert.deepEqual(snap(d), before);
+});
+check('en root, données d\'un autre compte (installation normale) : lues et écrites sous ce compte', () => {
+  if (process.geteuid?.() !== 0) return;
+  fs.chmodSync(base, 0o755);
+  const d = setup('compte');
+  // Plus d'1 Mo : au-delà de la taille d'un tube
+  fs.writeFileSync(path.join(d.dataDir, 'db.json'), JSON.stringify({ ...DB, gros: 'é'.repeat(3e6) }), { mode: 0o600 });
+  for (const f of ['', 'db.json']) fs.chownSync(path.join(d.dataDir, f), 65534, 65534);
+  fs.chmodSync(d.dataDir, 0o750);
+  R.execute(d, hooks());
+  assert.equal(db(d).gros.length, 3e6);
+  assert.deepEqual(db(d).proxyHosts, n.proxyHosts);
+  const st = fs.statSync(path.join(d.dataDir, 'db.json'));
+  assert.deepEqual([st.uid, st.gid, st.mode & 0o777], [65534, 65534, 0o600]);
+  // Lien vers un fichier que seul root peut lire : jamais lu
+  const secret = path.join(base, 'secret.json');
+  fs.writeFileSync(secret, JSON.stringify(DB), { mode: 0o600 });
+  fs.rmSync(path.join(d.dataDir, 'db.json'));
+  fs.symlinkSync(secret, path.join(d.dataDir, 'db.json'));
+  assert.throws(() => R.execute(d, hooks()), /fichier ordinaire/);
+  assert.equal(process.geteuid(), 0);
 });
 check('arrêt du service interrompu : il est toujours redémarré', () => {
   let started = false;

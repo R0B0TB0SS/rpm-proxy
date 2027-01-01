@@ -1,6 +1,6 @@
 # Guide de l'API de RPM
 
-Ce guide correspond à RPM 1.0.3. L'API est celle qu'utilise le panel : tout ce qu'il affiche ou modifie passe par elle.
+Ce guide correspond à RPM 1.0.3a. L'API est celle qu'utilise le panel : tout ce qu'il affiche ou modifie passe par elle.
 
 - [Démarrer en 3 étapes](#démarrer-en-3-étapes)
 - [Droits d'un jeton](#droits-dun-jeton)
@@ -523,7 +523,7 @@ Au lieu d'interroger l'API en boucle, laissez RPM prévenir votre service : Para
   "message": "…",
   "severity": "critical",
   "time": "2026-12-30T10:00:00.000Z",
-  "rpm": { "version": "1.0.3" },
+  "rpm": { "version": "1.0.3a" },
   "data": null
 }
 ```
