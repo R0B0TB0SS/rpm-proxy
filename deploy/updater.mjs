@@ -377,6 +377,7 @@ async function restore(b, log, logFile) {
       renum = await import(pathToFileURL(mod).href);
       const m = renum.recover(renumDirs);
       if (m) log(m);
+      renum.beforeRestore(renumDirs);
     }
   } catch (e) {
     log(`renumérotation interrompue non terminée : ${e.message}`);

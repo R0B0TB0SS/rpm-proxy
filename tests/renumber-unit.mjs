@@ -1,5 +1,7 @@
 // Renumérotation des éléments (deploy/renumber.mjs) et compteurs par type (src/store.js)
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -257,6 +259,52 @@ check('en root, données d\'un autre compte (installation normale) : lues et éc
   fs.symlinkSync(secret, path.join(d.dataDir, 'db.json'));
   assert.throws(() => R.execute(d, hooks()), /fichier ordinaire/);
   assert.equal(process.geteuid(), 0);
+});
+check('commande tuée pendant l\'écriture : une base reçue en partie ne remplace jamais db.json', () => {
+  const d = setup('tronque');
+  const file = path.join(d.dataDir, 'db.json');
+  const whole = JSON.stringify({ gros: 'é'.repeat(1e6) });
+  const sum = crypto.createHash('sha256').update(whole).digest('hex');
+  const write = (input) => spawnSync(process.execPath, ['-e', R.DB_IO, '--', file, `${file}.x.tmp`, sum], { input, encoding: 'utf8' });
+  for (const part of ['', whole.slice(0, 1000), whole.slice(0, -1)]) {
+    const r = write(part);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /interrompue/);
+    assert.deepEqual(db(d), DB);
+    assert.deepEqual(fs.readdirSync(d.dataDir).sort(), ['certs', 'db.json']);
+  }
+  assert.equal(write(whole).status, 0);
+  assert.equal(fs.readFileSync(file, 'utf8'), whole);
+});
+check('retour à une sauvegarde coupé entre les données et les journaux : repris au démarrage ou par renumber', () => {
+  for (const how of ['recover', 'execute']) {
+    const d = setup(`rb-${how}`);
+    R.execute(d, hooks());
+    const after = snap(d);
+    if (how === 'recover') R.beforeRestore(d);
+    fs.writeFileSync(path.join(d.dataDir, 'db.json'), JSON.stringify(DB));
+    if (how === 'recover') {
+      R.recover(d);
+      assert.deepEqual(snap(d), before);
+      assert.equal(R.isPending(d), false);
+    }
+    R.execute(d, hooks());
+    assert.deepEqual(snap(d), after, how);
+  }
+  // Sauvegarde plus récente que la renumérotation : rien à défaire
+  const d = setup('rb-recent');
+  R.execute(d, hooks());
+  const after = snap(d);
+  R.beforeRestore(d);
+  R.recover(d);
+  assert.deepEqual([snap(d), R.isPending(d)], [after, false]);
+});
+check('coupure pendant l\'application : signalée, et renumber relance RPM', () => {
+  const d = setup('apply');
+  let pending = false;
+  R.execute(d, hooks({ apply: () => { pending = R.isPending(d); } }));
+  assert.ok(pending);
+  assert.equal(R.isPending(d), false);
 });
 check('arrêt du service interrompu : il est toujours redémarré', () => {
   let started = false;

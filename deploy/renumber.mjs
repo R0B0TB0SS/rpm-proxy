@@ -91,12 +91,19 @@ const ls = (dir) => {
 // Elles appartiennent à « rpm-proxy » : root les lit et les écrit par un programme lancé sous cette identité (celle du
 // dossier, dont le parent est à root), pour qu'un lien posé là ne puisse jamais faire lire ou écrire root ailleurs.
 // (process.seteuid ne convient pas : Node 20 le refuse quand io_uring peut être actif, CVE-2024-22017.)
-const DB_IO = `
+// Écriture : si la commande est tuée pendant l'envoi, ce programme reçoit une fin de fichier normale. Il ne remplace donc
+// db.json que si l'empreinte de ce qu'il a reçu est celle annoncée.
+export const DB_IO = `
 const fs = require('node:fs');
-const [file, tmp] = process.argv.slice(1);
+const [file, tmp, sum] = process.argv.slice(1);
 try {
   if (tmp) {
-    fs.writeFileSync(tmp, fs.readFileSync(0), { mode: 0o600, flag: 'wx' });
+    const data = fs.readFileSync(0);
+    if (require('node:crypto').createHash('sha256').update(data).digest('hex') !== sum) throw new Error('écriture interrompue, db.json inchangé');
+    const fd = fs.openSync(tmp, 'wx', 0o600);
+    fs.writeFileSync(fd, data);
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
     fs.renameSync(tmp, file);
   } else {
     if (!fs.lstatSync(file).isFile()) throw new Error("db.json n'est pas un fichier ordinaire");
@@ -111,7 +118,7 @@ function dbIo(dataDir, text) {
   const st = fs.lstatSync(dataDir);
   const file = path.join(path.resolve(dataDir), 'db.json');
   const args = ['-e', DB_IO, '--', file];
-  if (text !== undefined) args.push(`${file}.${crypto.randomBytes(6).toString('hex')}.tmp`);
+  if (text !== undefined) args.push(`${file}.${crypto.randomBytes(6).toString('hex')}.tmp`, sha(text));
   const as = process.geteuid?.() === 0 && st.uid !== 0 ? { uid: st.uid, gid: st.gid } : {};
   const r = spawnSync(process.execPath, args, { ...as, cwd: path.parse(file).root, input: text ?? '', encoding: 'utf8', maxBuffer: 1 << 30 });
   if (r.status !== 0) throw new Error(`données de RPM : ${(r.stderr || r.error?.message || `arrêt ${r.signal || r.status}`).trim().slice(-400)}`);
@@ -199,6 +206,7 @@ function moveLogs(dir, job, save) {
 //   forward : données puis journaux vers les nouveaux numéros. db.json est le point de bascule : tant qu'il n'est pas
 //             écrit, il n'y a rien à défaire ; une fois écrit, on termine les journaux et on ne revient jamais sur les
 //             données, qui peuvent avoir changé depuis.
+//   restore : « rpm-proxy rollback » remplace les données ; les journaux suivent.
 //   undo    : retour aux anciens numéros (nginx a refusé la configuration, ou « rpm-proxy rollback »).
 const files = (updates) => {
   const work = path.join(updates, 'renumber');
@@ -220,6 +228,10 @@ export function recover({ dataDir, logDir, updates }) {
     fs.rmSync(F.before, { force: true });
     return msg;
   };
+  if (job.kind === 'restore') {
+    undoAfterRestore({ dataDir, logDir, updates });
+    return 'Retour à une sauvegarde interrompu : journaux vérifiés.';
+  }
   if (job.kind === 'forward') {
     if (numberingOf(readDb(dataDir)) < job.n) {
       fs.rmSync(F.done(job.n), { force: true });
@@ -241,6 +253,12 @@ export function recover({ dataDir, logDir, updates }) {
   return finish('Retour aux anciens numéros : terminé.');
 }
 
+// Juste avant que « rpm-proxy rollback » remplace les données : une coupure entre les données et les journaux se reprend
+export function beforeRestore({ updates }) {
+  const F = files(updates);
+  if (ls(F.work).some((f) => /^\d+\.json$/.test(f))) writeRoot(F.pending, { kind: 'restore' });
+}
+
 // Après « rpm-proxy rollback » vers une sauvegarde antérieure : les données ont retrouvé leurs anciens numéros, les
 // journaux (hors sauvegarde) doivent les retrouver aussi.
 export function undoAfterRestore(dirs) {
@@ -255,6 +273,7 @@ export function undoAfterRestore(dirs) {
     recover(dirs);
     out.push('journaux : anciens numéros rétablis');
   }
+  fs.rmSync(F.pending, { force: true });
   return out;
 }
 
@@ -267,6 +286,7 @@ export function execute(dirs, hooks) {
     hooks.stop();
     const resumed = recover(dirs);
     if (resumed) hooks.log(resumed);
+    for (const m of undoAfterRestore(dirs)) hooks.log(m);
     const text = readDb(dirs.dataDir);
     const data = JSON.parse(text);
     const { maps, changes } = plan(data);
@@ -282,10 +302,10 @@ export function execute(dirs, hooks) {
     writeDb(dirs.dataDir, written);
     const job = JSON.parse(fs.readFileSync(F.pending, 'utf8'));
     moveLogs(dirs.logDir, job, () => writeRoot(F.pending, job));
-    // Données et journaux sont cohérents : une coupure à partir d'ici ne demande plus aucune reprise
-    fs.rmSync(F.pending);
     try {
+      // pending.json reste jusqu'au bout : après une coupure ici, relancer « renumber » applique et redémarre RPM
       hooks.apply();
+      fs.rmSync(F.pending);
     } catch (e) {
       writeRoot(F.pending, { kind: 'undo', restore: true, sha: sha(written), n: next.numbering, phase: 1, logs: logMap(dirs.logDir, inverse(logs)) });
       recover(dirs);
@@ -370,6 +390,7 @@ async function main(argv) {
     const r = spawnSync(cmd, args, { encoding: 'utf8' });
     if (r.status !== 0) throw new Error(`${cmd} ${args.join(' ')} : ${(r.stderr || r.stdout || r.error?.message || '').trim().slice(-600)}`);
   };
+  let started = true;
   const r = execute(dirs, {
     stop: () => sh('systemctl', ['stop', 'rpm-proxy']),
     // Un échec ici ne dit rien de la renumérotation, déjà faite ou annulée : signalé à part
@@ -377,6 +398,7 @@ async function main(argv) {
       try {
         sh('systemctl', ['start', 'rpm-proxy']);
       } catch (e) {
+        started = false;
         console.error(`RPM n'a pas redémarré (${e.message}). Lancez : systemctl start rpm-proxy`);
       }
     },
@@ -385,7 +407,7 @@ async function main(argv) {
     log: (m) => console.log(m),
   });
   console.log(`Terminé : ${r.changes.length} numéro(s) changé(s). Pour revenir en arrière : rpm-proxy rollback`);
-  return 0;
+  return started ? 0 : 1;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
