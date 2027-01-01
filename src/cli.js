@@ -170,7 +170,7 @@ async function findCert(api, ref) {
 const LINK_STATES = { active: 'actif', used: 'appareils atteints', expired: 'expiré', revoked: 'révoqué' };
 const state = (x) => (x.enabled ? 'actif' : x.autoDisabledAt ? 'désactivé (expiration)' : 'désactivé');
 const destination = (k, h) => (k === 'proxy' ? `${h.forwardScheme}://${h.forwardHost}:${h.forwardPort}` : k === 'redirection' ? `${h.forwardCode} → ${h.forwardDomain}` : '404');
-const streamDest = (s) => (s.sni?.enabled ? `SNI : ${s.sni.routes.length} route${s.sni.routes.length > 1 ? 's' : ''}, défaut ${s.forwardHost}:${s.forwardPort}` : `${s.forwardHost}:${s.forwardPort}`);
+const streamDest = (s) => (s.sni?.enabled ? `SNI : ${s.sni.routes.length} route${s.sni.routes.length > 1 ? 's' : ''}, ${s.sni.rejectOthers ? 'autres refusés' : `défaut ${s.forwardHost}:${s.forwardPort}`}` : `${s.forwardHost}:${s.forwardPort}`);
 
 // Activation idempotente : rien n'est fait si l'élément est déjà dans l'état voulu
 async function setEnabled(api, route, item, want, name, out) {

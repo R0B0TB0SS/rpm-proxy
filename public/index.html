@@ -782,7 +782,7 @@
                     <tr>
                       <td><span class="avatar avatar-sm rpm-avatar" :class="avatarColor(s.ownerName)" :title="s.ownerName"><span x-text="initials(s.ownerName)"></span><template x-if="s.ownerAvatar"><img :src="gravatar(s.ownerAvatar)" alt="" loading="lazy" referrerpolicy="no-referrer" @error="$el.remove()"></template></span></td>
                       <td><div class="font-weight-medium" x-text="s.incomingPort"></div><div class="text-secondary mt-1" x-text="'Création : ' + fmtDate(s.createdAt)"></div></td>
-                      <td><template x-if="!s.sni?.enabled"><span x-text="`${s.forwardHost}:${s.forwardPort}`"></span></template><template x-if="s.sni?.enabled"><div><span class="badge bg-purple-lt me-1" title="Routage SNI : TLS transmis sans être déchiffré">SNI</span><span x-text="plural(s.sni.routes.length, 'route', 'routes')"></span><template x-for="r in s.sni.routes" :key="r.domains.join()"><div class="small text-secondary text-truncate"><span class="domain-name" x-text="r.domains.join(', ')"></span> → <span x-text="`${r.forwardHost}:${r.forwardPort}`"></span></div></template><div class="small text-secondary" x-text="`Autres → ${s.forwardHost}:${s.forwardPort}`"></div></div></template></td>
+                      <td><template x-if="!s.sni?.enabled"><span x-text="`${s.forwardHost}:${s.forwardPort}`"></span></template><template x-if="s.sni?.enabled"><div><span class="badge bg-purple-lt me-1" title="Routage SNI : TLS transmis sans être déchiffré">SNI</span><span x-text="plural(s.sni.routes.length, 'route', 'routes')"></span><template x-for="r in s.sni.routes" :key="r.domains.join()"><div class="small text-secondary text-truncate"><span class="domain-name" x-text="r.domains.join(', ')"></span> → <span x-text="`${r.forwardHost}:${r.forwardPort}`"></span></div></template><div class="small text-secondary" x-text="s.sni.rejectOthers ? 'Autres : connexion refusée' : `Autres → ${s.forwardHost}:${s.forwardPort}`"></div></div></template></td>
                       <td><template x-if="s.tcp"><span class="badge me-1">TCP</span></template><template x-if="s.udp"><span class="badge">UDP</span></template></td>
                       <td><span :class="s.tcp && cert(s.certificateId) ? certClass(s.certificateId) : 'text-secondary'" x-text="streamSslLabel(s)"></span></td>
                       <td><span class="status" :class="s.enabled ? 'status-lime' : 'status-red'"><span class="status-dot status-dot-animated"></span><span x-text="s.enabled ? 'En ligne' : 'Hors ligne'"></span></span><div class="small text-secondary mt-1 text-nowrap" x-show="s.disableAt" :title="'Désactivation programmée'"><i class="ti ti-clock-off me-1"></i><span x-text="'Fin : ' + fmtDate(s.disableAt)"></span></div><div class="small text-secondary mt-1 text-nowrap" x-show="!s.enabled &amp;&amp; s.autoDisabledAt" x-text="'Expiré le ' + fmtDate(s.autoDisabledAt)"></div><template x-if="s.surgeLimitUntil"><div class="small text-orange mt-1 text-nowrap" :title="'Pic de trafic : débit limité temporairement'"><i class="ti ti-gauge me-1"></i><span x-text="'Limité jusqu\'à ' + fmtTime(s.surgeLimitUntil)"></span></div></template></td>
@@ -793,7 +793,7 @@
                           <a class="dropdown-item w" href="#" @click.prevent="open('stream', s)"><i class="ti ti-edit me-2"></i>Modifier</a>
                           <a class="dropdown-item w" href="#" @click.prevent="toggle('stream', s)"><i class="ti ti-power me-2"></i><span x-text="s.enabled ? 'Désactiver' : 'Activer'"></span></a>
                           <div class="dropdown-divider"></div>
-                          <a class="dropdown-item w" href="#" @click.prevent="remove('stream', s, 'Port ' + s.incomingPort + ' → ' + s.forwardHost + ':' + s.forwardPort)"><i class="ti ti-trash me-2"></i>Supprimer</a>
+                          <a class="dropdown-item w" href="#" @click.prevent="remove('stream', s, 'Port ' + s.incomingPort + ' → ' + streamDest(s))"><i class="ti ti-trash me-2"></i>Supprimer</a>
                         </div>
                       </span></td>
                     </tr>
@@ -2523,7 +2523,7 @@
                 <div class="card-body">
                   <div x-show="modal.tab === 'details'">
                     <div class="mb-3"><label class="form-label required">Port d'entrée</label><input type="number" min="1" max="65535" class="form-control" x-model.number="modal.data.incomingPort"></div>
-                    <div class="row">
+                    <div class="row" x-show="!(modal.data.sni.enabled &amp;&amp; modal.data.sni.rejectOthers)">
                       <div class="col-sm-8 mb-3"><label class="form-label required" x-text="modal.data.sni.enabled ? 'Destination par défaut' : 'Hôte de destination'"></label><input type="text" class="form-control" x-model="modal.data.forwardHost" placeholder="192.168.1.20"></div>
                       <div class="col-sm-4 mb-3"><label class="form-label required">Port de destination</label><input type="number" min="1" max="65535" class="form-control" x-model.number="modal.data.forwardPort"></div>
                     </div>
@@ -2544,7 +2544,8 @@
                         </div>
                       </template>
                       <button type="button" class="btn btn-sm" @click="modal.data.sni.routes.push({ domainsText: '', forwardHost: '', forwardPort: 443, _k: Math.random() })"><i class="ti ti-plus me-1"></i>Ajouter une route</button>
-                      <div class="form-hint mt-2">Les connexions sans nom reconnu (ou sans SNI) vont à l'hôte et au port de destination ci-dessus. Le port d'entrée ne peut pas être 443, déjà utilisé par les hôtes HTTPS de RPM.</div>
+                      <label class="row mt-3"><span class="col">Refuser tous les autres noms<div class="text-secondary small fw-normal">Une connexion avec un nom absent des routes, ou sans nom, est fermée aussitôt. Aucun service ne la reçoit.</div></span><span class="col-auto"><label class="form-check form-check-single form-switch"><input class="form-check-input" type="checkbox" x-model="modal.data.sni.rejectOthers"></label></span></label>
+                      <div class="form-hint mt-2"><span x-show="!modal.data.sni.rejectOthers">Les connexions sans nom reconnu (ou sans SNI) vont à l'hôte et au port de destination ci-dessus.</span> <span>Le port d'entrée ne peut pas être 443, déjà utilisé par les hôtes HTTPS de RPM.</span></div>
                     </div>
                     <div class="mb-3 mt-2">
                       <label class="form-label">Désactivation programmée</label>

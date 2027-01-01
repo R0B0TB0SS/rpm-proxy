@@ -899,9 +899,11 @@ export function renderSniStream(s) {
   const id = `s${s.id}`;
   const l = [`# Stream #${s.id} — routage SNI : TLS transmis sans être déchiffré`];
   s.sni.routes.forEach((r, i) => l.push(`upstream rpm_sni_${id}_r${i + 1} {`, `    server ${upstreamAddr(r.forwardHost, r.forwardPort)};`, '}'));
-  l.push(`upstream rpm_sni_${id}_def {`, `    server ${upstreamAddr(s.forwardHost, s.forwardPort)};`, '}');
+  // Autres noms refusés : destination vide, nginx ferme la connexion sans rien transmettre à aucun service
+  const reject = !!s.sni.rejectOthers;
+  if (!reject) l.push(`upstream rpm_sni_${id}_def {`, `    server ${upstreamAddr(s.forwardHost, s.forwardPort)};`, '}');
   // « hostnames » : jokers *.exemple.fr acceptés ; un nom exact l'emporte sur un joker
-  l.push(`map $ssl_preread_server_name $rpm_sni_${id} {`, '    hostnames;', `    default rpm_sni_${id}_def;`);
+  l.push(`map $ssl_preread_server_name $rpm_sni_${id} {`, '    hostnames;', reject ? '    default ""; # nom inconnu ou absent : connexion refusée' : `    default rpm_sni_${id}_def;`);
   s.sni.routes.forEach((r, i) => r.domains.forEach((d) => l.push(`    ${d} rpm_sni_${id}_r${i + 1};`)));
   l.push('}');
   l.push('server {', `    listen ${s.incomingPort};`, ...(ipv6 ? [`    listen [::]:${s.incomingPort};`] : []), '    ssl_preread on;', `    include ${D()}/crowdsec/stream-deny.conf;`, `    proxy_pass $rpm_sni_${id};`, '}');

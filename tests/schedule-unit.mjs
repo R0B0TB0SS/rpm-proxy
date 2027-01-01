@@ -67,6 +67,9 @@ check('ssl_preread activé, sans certificat ni déchiffrement', conf.includes('s
 check('un groupe amont par route et un par défaut', conf.includes('upstream rpm_sni_s7_r1 {\n    server 10.0.0.2:443;') && conf.includes('upstream rpm_sni_s7_r2 {\n    server immich.lan:2283;') && conf.includes('upstream rpm_sni_s7_def {\n    server 10.0.0.9:443;'));
 check('nom → groupe : exact et joker (hostnames), défaut', /map \$ssl_preread_server_name \$rpm_sni_s7 \{\n    hostnames;\n    default rpm_sni_s7_def;/.test(conf) && conf.includes('    cloud.exemple.fr rpm_sni_s7_r1;') && conf.includes('    *.photos.exemple.fr rpm_sni_s7_r2;') && conf.includes('    photos.exemple.fr rpm_sni_s7_r2;'));
 check('blocages CrowdSec appliqués, transmission vers la variable', conf.includes('crowdsec/stream-deny.conf;') && conf.includes('proxy_pass $rpm_sni_s7;'));
+const strict = renderStream({ ...sni, sni: { ...sni.sni, rejectOthers: true } });
+check('autres noms refusés : destination vide, plus de groupe par défaut, routes inchangées', parseNginx(strict).errors.length === 0 && strict.includes('    default ""; ') && !strict.includes('_def') && !strict.includes('10.0.0.9') && strict.includes('    cloud.exemple.fr rpm_sni_s7_r1;') && strict.includes('proxy_pass $rpm_sni_s7;') && strict.includes('crowdsec/stream-deny.conf;'));
+check('refus enregistré mais routage désactivé : stream classique', renderStream({ ...sni, sni: { ...sni.sni, enabled: false, rejectOthers: true } }).includes('proxy_pass 10.0.0.9:443;'));
 const plain = renderStream({ ...sni, sni: { enabled: false, routes: sni.sni.routes } });
 check('routage désactivé : stream classique (routes gardées mais ignorées)', !plain.includes('ssl_preread') && plain.includes('proxy_pass 10.0.0.9:443;'));
 

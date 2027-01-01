@@ -1,5 +1,9 @@
 # Nouveautés de RPM
 
+## 1.0.3
+
+- **Streams avec routage SNI : option « Refuser tous les autres noms ».** Seuls les noms de domaine de vos routes passent. Toute autre connexion, ou une connexion sans nom, est fermée aussitôt au lieu d'aller à la destination par défaut, qui n'est alors plus demandée. L'option est désactivée par défaut : vos streams actuels ne changent pas.
+
 ## 1.0.2
 
 - **Journaux des jours précédents.** La page Journaux et la fenêtre « Journaux » d'un hôte ont un choix du jour : aujourd'hui, hier, ou un jour plus ancien (jusqu'à 30 jours). Le filtre fonctionne aussi sur ces jours.

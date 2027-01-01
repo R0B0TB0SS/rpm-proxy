@@ -454,10 +454,15 @@ function deadHostInput(b, selfId) {
 
 const RESERVED_PORTS = () => new Set([80, 443, config.adminPort, config.nginxProbePort]);
 function streamInput(b, selfId) {
+  const prevSni = selfId ? store.data.streams.find((x) => x.id === selfId)?.sni : null;
+  // Absent de la requête (ancien client, intégration) : routes actuelles conservées, et revérifiées
+  const sniReq = b.sni === undefined ? prevSni : b.sni;
+  // Autres noms refusés : la destination par défaut ne sert pas, elle est facultative
+  const noDest = v.bool(sniReq?.enabled) && sniRejects(sniReq, prevSni) && (!b.forwardHost || !b.forwardPort);
   const s = {
     incomingPort: v.port(b.incomingPort, 'Port entrant'),
-    forwardHost: v.hostValue(b.forwardHost, 'Hôte de destination'),
-    forwardPort: v.port(b.forwardPort, 'Port de destination'),
+    forwardHost: noDest ? '' : v.hostValue(b.forwardHost, 'Hôte de destination'),
+    forwardPort: noDest ? 0 : v.port(b.forwardPort, 'Port de destination'),
     tcp: b.tcp === undefined ? true : v.bool(b.tcp),
     udp: v.bool(b.udp),
     certificateId: certRef(b.certificateId),
@@ -467,15 +472,18 @@ function streamInput(b, selfId) {
   if (s.certificateId && !s.tcp) throw new v.ValidationError('Le SSL ne s\'applique qu\'au TCP : activez TCP ou retirez le certificat');
   if (RESERVED_PORTS().has(s.incomingPort)) throw new v.ValidationError(`Le port ${s.incomingPort} est réservé`);
   if (store.data.streams.some((x) => x.id !== selfId && x.incomingPort === s.incomingPort)) throw new v.ValidationError('Ce port entrant est déjà utilisé par un autre stream');
-  // Absent de la requête (ancien client, intégration) : routes actuelles conservées, et revérifiées
-  s.sni = sniInput(b.sni === undefined && selfId ? store.data.streams.find((x) => x.id === selfId)?.sni : b.sni, s);
+  s.sni = sniInput(sniReq, s, prevSni);
+  // Toujours une destination valide en mémoire (retour à une version plus ancienne, refus décoché) : la première route
+  if (noDest) Object.assign(s, { forwardHost: s.sni.routes[0].forwardHost, forwardPort: s.sni.routes[0].forwardPort });
   scheduleField(s, b, 'streams', selfId);
   return s;
 }
 
 // Routage SNI d'un stream TCP : nom de domaine annoncé par le client TLS → service qui gère son propre TLS
-function sniInput(c, s) {
-  if (!c || typeof c !== 'object') return { enabled: false, routes: [] };
+// Refus des autres noms. Absent de la requête : réglage actuel conservé, pour ne jamais rouvrir le port sans le dire.
+const sniRejects = (c, prev) => (c?.rejectOthers === undefined ? !!prev?.rejectOthers : v.bool(c.rejectOthers));
+function sniInput(c, s, prev) {
+  if (!c || typeof c !== 'object') return { enabled: false, rejectOthers: false, routes: [] };
   const list = Array.isArray(c.routes) ? c.routes : [];
   if (list.length > 50) throw new v.ValidationError('Routage SNI : 50 routes au maximum');
   const seen = new Set();
@@ -494,7 +502,7 @@ function sniInput(c, s) {
     if (!s.tcp || s.udp) throw new v.ValidationError('Le routage SNI ne concerne que le TCP : désactivez l\'UDP');
     if (s.certificateId) throw new v.ValidationError('Le routage SNI transmet le TLS sans le déchiffrer : retirez le certificat (onglet SSL)');
   }
-  return { enabled, routes };
+  return { enabled, rejectOthers: sniRejects(c, prev), routes };
 }
 
 // Désactivation programmée (date et heure précises). Absente de la requête (ancien client, intégration) :

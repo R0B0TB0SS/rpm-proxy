@@ -1,6 +1,6 @@
 # Guide de l'API de RPM
 
-Ce guide correspond à RPM 1.0.2. L'API est celle qu'utilise le panel : tout ce qu'il affiche ou modifie passe par elle.
+Ce guide correspond à RPM 1.0.3. L'API est celle qu'utilise le panel : tout ce qu'il affiche ou modifie passe par elle.
 
 - [Démarrer en 3 étapes](#démarrer-en-3-étapes)
 - [Droits d'un jeton](#droits-dun-jeton)
@@ -508,6 +508,8 @@ Le plus simple pour connaître la forme exacte d'un réglage : faites-le une foi
 
 `sni` a la forme `{ "enabled": true, "routes": [{ "domains": ["a.exemple.be"], "forwardHost": "192.168.1.30", "forwardPort": 443 }] }`. Il exige TCP seul, sans certificat.
 
+Avec `"rejectOthers": true` dans `sni`, une connexion dont le nom n'est dans aucune route (ou sans nom) est fermée, au lieu d'aller à `forwardHost` et `forwardPort`. Ces deux champs deviennent facultatifs ; s'ils manquent, RPM enregistre ceux de la première route. À la modification, `rejectOthers` absent garde le réglage actuel.
+
 ## Recevoir des notifications
 
 Au lieu d'interroger l'API en boucle, laissez RPM prévenir votre service : Paramètres → Notifications, format `json`.
@@ -519,7 +521,7 @@ Au lieu d'interroger l'API en boucle, laissez RPM prévenir votre service : Para
   "message": "…",
   "severity": "critical",
   "time": "2026-12-30T10:00:00.000Z",
-  "rpm": { "version": "1.0.2" },
+  "rpm": { "version": "1.0.3" },
   "data": null
 }
 ```

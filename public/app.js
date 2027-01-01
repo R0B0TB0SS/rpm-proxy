@@ -1,5 +1,5 @@
 // Interface RPM — mise en page calquée sur Nginx Proxy Manager 2.17 (Tabler), pilotée par Alpine.js
-const VERSION = '1.0.2';
+const VERSION = '1.0.3';
 
 const blank = {
   proxy: () => ({ domains: [], forwardScheme: 'http', forwardHost: '', forwardPort: 80, certificateId: '', accessListId: '', sslForced: false, http2: false, hsts: false, hstsSubdomains: false, websockets: false, blockExploits: false, cachingEnabled: false, advancedConfig: '', locations: [], enabled: true, geo: { mode: 'off', countries: [] }, forwardAuth: { enabled: false, provider: 'authentik', url: '', excludePaths: [] } }),
@@ -29,7 +29,7 @@ const SORTS = {
     source: (h) => h.domains[0], code: (h) => h.forwardCode, scheme: (h) => h.forwardScheme, destination: (h) => h.forwardDomain,
     ssl: (h, app) => app.certLabel(h.certificateId), status: (h) => (h.enabled ? 0 : 1) } },
   streams: { def: 'port', keys: {
-    port: (x) => x.incomingPort, destination: (x) => `${x.forwardHost}:${x.forwardPort}`, protocol: (x) => (x.tcp ? 'tcp' : '') + (x.udp ? 'udp' : ''), ssl: (x, app) => app.streamSslLabel(x), status: (x) => (x.enabled ? 0 : 1) } },
+    port: (x) => x.incomingPort, destination: (x) => streamDest(x), protocol: (x) => (x.tcp ? 'tcp' : '') + (x.udp ? 'udp' : ''), ssl: (x, app) => app.streamSslLabel(x), status: (x) => (x.enabled ? 0 : 1) } },
   'dead-hosts': { def: 'source', keys: {
     source: (h) => h.domains[0], ssl: (h, app) => app.certLabel(h.certificateId), status: (h) => (h.enabled ? 0 : 1) } },
   'access-lists': { def: 'name', keys: {
@@ -55,6 +55,8 @@ function readSorts() {
   }
 }
 
+// Destination affichée d'un stream : aucune par défaut quand le routage SNI refuse les autres noms
+const streamDest = (s) => (s.sni?.enabled && s.sni.rejectOthers ? window.rpmT('autres refusés') : `${s.forwardHost}:${s.forwardPort}`);
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 
@@ -618,7 +620,7 @@ window.rpmApp = () => ({
     for (const h of proxy) add({ kind: 'proxy', route: 'proxy-hosts', id: h.id, icon: 'ti-bolt', type: 'Hôte proxy', title: h.domains.join(', '), sub: `→ ${h.forwardScheme}://${h.forwardHost}:${h.forwardPort}${(h.tags || []).length ? ` · ${h.tags.join(', ')}` : ''}`, off: !h.enabled, terms: [...h.domains, h.forwardHost, `${h.forwardHost}:${h.forwardPort}`, ...(h.tags || []), ...(h.locations || []).map((l) => l.forwardHost)] });
     for (const h of redirect) add({ kind: 'redirect', route: 'redirection-hosts', id: h.id, icon: 'ti-arrows-cross', type: 'Redirection', title: h.domains.join(', '), sub: `→ ${h.forwardDomain}`, off: !h.enabled, terms: [...h.domains, h.forwardDomain] });
     for (const h of dead) add({ kind: 'dead', route: 'dead-hosts', id: h.id, icon: 'ti-bolt-off', type: 'Hôte 404', title: h.domains.join(', '), sub: '404', off: !h.enabled, terms: h.domains });
-    for (const x of streams) add({ kind: 'stream', route: 'streams', id: x.id, icon: 'ti-disc', type: 'Stream', title: `Port ${x.incomingPort}`, sub: `→ ${x.forwardHost}:${x.forwardPort}${x.sni?.enabled ? ` · SNI : ${x.sni.routes.flatMap((r) => r.domains).join(', ')}` : ''}`, off: !x.enabled, terms: [String(x.incomingPort), `port ${x.incomingPort}`, x.forwardHost, `${x.forwardHost}:${x.forwardPort}`, ...(x.sni?.routes || []).flatMap((r) => [...r.domains, r.forwardHost])] });
+    for (const x of streams) add({ kind: 'stream', route: 'streams', id: x.id, icon: 'ti-disc', type: 'Stream', title: `Port ${x.incomingPort}`, sub: `→ ${streamDest(x)}${x.sni?.enabled ? ` · SNI : ${x.sni.routes.flatMap((r) => r.domains).join(', ')}` : ''}`, off: !x.enabled, terms: [String(x.incomingPort), `port ${x.incomingPort}`, x.forwardHost, `${x.forwardHost}:${x.forwardPort}`, ...(x.sni?.routes || []).flatMap((r) => [...r.domains, r.forwardHost])] });
     for (const c of certs) add({ kind: 'cert', route: 'certificates', id: c.id, icon: 'ti-shield', type: 'Certificat', title: c.niceName || c.domains.join(', '), sub: `${c.domains.join(', ')} · expire le ${this.fmtDate(c.expiresAt)}`, terms: [c.niceName, ...c.domains], search: c.domains[0] || c.niceName });
     for (const a of access) add({ kind: 'access', route: 'access-lists', id: a.id, icon: 'ti-lock', type: "Liste d'accès", title: a.name, sub: `${(a.clients || []).length} règle(s) IP`, terms: [a.name, ...(a.clients || []).map((c) => c.address)] });
     // Pages du panel
@@ -818,6 +820,7 @@ window.rpmApp = () => ({
     if (!c) return 'HTTP uniquement';
     return c.provider === 'letsencrypt' ? "Let's Encrypt" : c.niceName || 'Certificat personnalisé';
   },
+  streamDest,
   streamSslLabel(s) {
     return s.tcp && this.cert(s.certificateId) ? this.certLabel(s.certificateId) : 'Aucun';
   },
@@ -1853,7 +1856,7 @@ window.rpmApp = () => ({
       // Désactivation programmée (champ date et heure du navigateur)
       if (['proxy', 'redirect', 'dead', 'stream'].includes(kind)) data._disableAt = this.toLocalInput(data.disableAt);
       // Routage SNI d'un stream : nom de domaine → destination (TLS transmis sans être déchiffré)
-      if (kind === 'stream') data.sni = { enabled: !!data.sni?.enabled, routes: (data.sni?.routes || []).map((r) => ({ domainsText: r.domains.join(', '), forwardHost: r.forwardHost, forwardPort: r.forwardPort, _k: Math.random() })) };
+      if (kind === 'stream') data.sni = { enabled: !!data.sni?.enabled, rejectOthers: !!data.sni?.rejectOthers, routes: (data.sni?.routes || []).map((r) => ({ domainsText: r.domains.join(', '), forwardHost: r.forwardHost, forwardPort: r.forwardPort, _k: Math.random() })) };
       // Nouveau certificat demandé depuis l'onglet SSL
       data._newCert = { domains: '', keyType: 'ecdsa-384', challenge: 'http', dnsProvider: Object.keys(this.dnsProviders)[0] || 'cloudflare', dnsCredentials: '', staging: false };
       // Affichage façon NPM : chemin de destination recollé à l'hôte
@@ -1967,7 +1970,7 @@ window.rpmApp = () => ({
         }
         delete body.autoDisabledAt;
         delete body.surgeLimitUntil;
-        if (m.kind === 'stream') body.sni = { enabled: body.sni.enabled, routes: body.sni.routes.map((r) => ({ domains: r.domainsText.split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean), forwardHost: r.forwardHost, forwardPort: r.forwardPort })) };
+        if (m.kind === 'stream') body.sni = { enabled: body.sni.enabled, rejectOthers: body.sni.rejectOthers, routes: body.sni.routes.map((r) => ({ domains: r.domainsText.split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean), forwardHost: r.forwardHost, forwardPort: r.forwardPort })) };
         if (m.kind === 'proxy') {
           body.tags = body.tagsText || '';
           delete body.tagsText;
