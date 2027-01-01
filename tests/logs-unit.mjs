@@ -97,6 +97,26 @@ await check('compression en cours : pas de ligne en double', async () => {
   assert.equal((await read(iso(at(1)))).total, 3);
   fs.rmSync(f);
 });
+await check('fausse ligne datée glissée par un visiteur (nom d\'utilisateur avec retour à la ligne) : rien n\'est masqué', async () => {
+  const H = 'proxy-host-2_error';
+  const auth = (d, t) => error(d, `user "a\n${t} x" was not found`);
+  // Hier : fausses dates dans le futur, dans le passé et à la date du jour, suivies de vraies lignes
+  put(`${H}.log`, [], new Date());
+  put(`${H}.log.1`, [error(at(1, 8), 'un'), auth(at(1, 9), '2099/01/01'), error(at(1, 10), 'deux'), auth(at(1, 11), '2001/01/01'), error(at(1, 12), 'trois'), auth(at(1, 13), iso(at(0)).replaceAll('-', '/')), error(at(1, 14), 'quatre'), error(at(0, 0, 10), 'matin')], at(0, 0, 10));
+  const day = async (n) => (await logs.readLog(H, { day: iso(at(n)) })).lines.join('\n');
+  const hier = await day(1);
+  for (const t of ['un', 'deux', 'trois', 'quatre']) assert.ok(hier.includes(`1#1: ${t}`), t);
+  assert.ok((await day(0)).includes('matin'));
+  // Première ligne du fichier fausse : les jours restent proposés
+  put(`${H}.log.1`, ['2099/01/01 x', error(at(1, 8), 'un')], at(1, 8));
+  assert.ok((await logs.readLog(H)).days.includes(iso(at(1))));
+  assert.ok((await day(1)).includes('un'));
+});
+await check('page fermée : lecture abandonnée', async () => {
+  let n = 0;
+  const r = await read(iso(at(2)), { gone: () => ++n > 5 });
+  assert.ok(r.total < 10 && n < 10, `${r.total} lignes, ${n} contrôles`);
+});
 await check('archive tronquée : signalée, les autres fichiers restent lus', async () => {
   const f = path.join(process.env.RPM_LOG_DIR, `${A}.log.2.gz`);
   const buf = fs.readFileSync(f);

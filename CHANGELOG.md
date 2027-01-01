@@ -3,6 +3,7 @@
 ## 1.0.2
 
 - **Journaux des jours précédents.** La page Journaux et la fenêtre « Journaux » d'un hôte ont un choix du jour : aujourd'hui, hier, ou un jour plus ancien (jusqu'à 30 jours). Le filtre fonctionne aussi sur ces jours.
+- Journaux sur téléphone : un long nom de domaine ne fait plus déborder la liste. En anglais, les noms des journaux et le nombre de lignes sont traduits.
 - Le journal du service RPM est maintenant gardé 30 jours et survit aux redémarrages. Ses jours précédents se rempliront à partir de cette version.
 - **Purge des journaux après 30 jours**, chaque nuit, pour tous les hôtes. Avant, un hôte peu visité ou supprimé pouvait garder ses archives pendant des mois.
 

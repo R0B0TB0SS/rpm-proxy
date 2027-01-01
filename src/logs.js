@@ -140,6 +140,7 @@ function firstDay(f) {
     buf = buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, 0));
     if (f.gz) buf = zlib.gunzipSync(buf, { finishFlush: zlib.constants.Z_SYNC_FLUSH });
     for (const l of buf.toString('utf8').split('\n')) if ((day = lineDay(l))) break;
+    if (day > dayOf(f.mtimeMs)) day = null;
   } catch { /* illisible : jour de la dernière écriture */ } finally {
     if (fd !== undefined) fs.closeSync(fd);
   }
@@ -193,11 +194,12 @@ function daysOf(files) {
   return [...days].sort().reverse();
 }
 
-async function readDay(files, day, q, n) {
+async function readDay(files, day, q, n, gone) {
   let kept = [];
   let total = 0;
   let incomplete = false;
   for (const f of files.filter((x) => x.from <= day && x.to >= day)) {
+    if (gone()) break;
     let fd;
     try {
       fd = fs.openSync(f.file, 'r');
@@ -212,8 +214,10 @@ async function readDay(files, day, q, n) {
     let current = f.ino === undefined ? day : null; // journal du service : un fichier par jour
     try {
       for await (const line of rl) {
-        if (f.ino !== undefined) current = lineDay(line) || current; // ligne sans date : suite de la précédente
-        if (current > day) break;
+        if (gone()) break; // page fermée : lecture abandonnée
+        // Une ligne sans date suit la précédente. Lecture jusqu'au bout, même après une date plus récente : nginx écrit
+        // tel quel dans error.log le nom d'utilisateur reçu, et un visiteur peut y glisser une fausse ligne datée.
+        if (f.ino !== undefined) current = lineDay(line) || current;
         if (!line || current !== day || (q && !line.toLowerCase().includes(q))) continue;
         total++;
         kept.push(line);
@@ -231,7 +235,7 @@ async function readDay(files, day, q, n) {
 }
 
 let queue = Promise.resolve(); // une archive lue à la fois : la décompression occupe le processeur
-export async function readLog(sourceId, { lines = 300, query = '', day = '' } = {}) {
+export async function readLog(sourceId, { lines = 300, query = '', day = '', gone = () => false } = {}) {
   const src = listSources().find((s) => s.id === sourceId);
   if (!src) throw Object.assign(new Error('Journal introuvable'), { statusCode: 404 });
   const q = String(query || '').toLowerCase().trim();
@@ -240,7 +244,7 @@ export async function readLog(sourceId, { lines = 300, query = '', day = '' } = 
   const info = { days: daysOf(files), today: dayOf(Date.now()) };
   if (day) {
     if (!/^\d{4}-\d\d-\d\d$/.test(String(day))) throw Object.assign(new Error('Jour invalide'), { statusCode: 400 });
-    const run = queue.then(() => readDay(files, String(day), q, n));
+    const run = queue.then(() => readDay(files, String(day), q, n, gone));
     queue = run.catch(() => {});
     return { source: { id: src.id, label: src.label, size: null }, day: String(day), ...info, ...(await run) };
   }

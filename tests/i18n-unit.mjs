@@ -40,6 +40,12 @@ check('public/i18n-en.js correspond à tools/i18n/en.json', () => {
   assert.equal(JSON.stringify(window.RPM_EN), JSON.stringify(JSON.parse(read('tools/i18n/en.json'))));
 });
 const cases = {
+  '30 / 30 lignes': '30 / 30 lines',
+  '3 / 41 lignes correspondantes': '3 / 41 matching lines',
+  'Hôte proxy #3 — demo.lan · accès': 'Proxy host #3 — demo.lan · access',
+  'Hôte 404 #7 (supprimé) · erreurs': '404 host #7 (deleted) · errors',
+  'Site par défaut · accès': 'Default site · access',
+  "Aujourd'hui": 'Today',
   jeton: 'token',
   'publiée le 28/12/2026': 'published on 28/12/2026',
   'Télécharger 1.0.1': 'Download 1.0.1',
