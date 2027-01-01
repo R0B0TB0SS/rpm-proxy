@@ -147,6 +147,13 @@ class Store {
     return this.data.nextId++;
   }
 
+  // Blocages CrowdSec : compteur à part, sinon chaque client bloqué ferait avancer le numéro du prochain hôte.
+  // Il part très haut : aucun doublon avec les anciens blocages, même après un retour à une version précédente.
+  nextAlertId() {
+    this.data.nextAlertId ??= 1e9;
+    return this.data.nextAlertId++;
+  }
+
   get settings() {
     return this.data.settings;
   }

@@ -420,7 +420,7 @@ export function decide({ ip, scenario, reason, detail, host = null, samples = []
   const dur = forever ? FOREVER - now : Math.max(1, Number(minutes) || s.banMinutes) * 60e3;
   const simulation = origin === 'auto' && s.mode !== 'ban';
   const alert = {
-    id: store.nextId(),
+    id: store.nextAlertId(),
     ip,
     country: ip.includes('/') ? null : countryOf(ip),
     scenario,
@@ -617,7 +617,7 @@ function recordListHit(e, key, now) {
   if (!h) {
     const label = blocklistStatus().find((x) => x.key === key)?.label || key;
     h = {
-      id: store.nextId(),
+      id: store.nextAlertId(),
       ip: e.ip,
       country: countryOf(e.ip),
       scenario: 'blocklist',

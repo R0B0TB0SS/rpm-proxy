@@ -3,6 +3,7 @@
 ## 1.0.3
 
 - **Streams avec routage SNI : option « Refuser tous les autres noms ».** Seuls les noms de domaine de vos routes passent. Toute autre connexion, ou une connexion sans nom, est fermée aussitôt au lieu d'aller à la destination par défaut, qui n'est alors plus demandée. L'option est désactivée par défaut : vos streams actuels ne changent pas.
+- **Numérotation des hôtes corrigée.** Chaque blocage CrowdSec prenait un numéro dans le même compteur que les hôtes : un nouvel hôte pouvait s'appeler « #929 ». Les blocages ont maintenant leur propre compteur. Les numéros déjà attribués ne changent pas.
 
 ## 1.0.2
 

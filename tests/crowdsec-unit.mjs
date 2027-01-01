@@ -189,5 +189,19 @@ t('adresse IPv6 avec zone refusée', !cs.validIpOrCidr('fe80::1%eth0') && cs.val
   t('pays : champs par source présents', s.countries.every((c) => typeof c.crowdsec === 'number' && typeof c.lists === 'number' && c.count >= Math.max(c.crowdsec, c.lists)));
 }
 
+{
+  // Numérotation : un blocage ne consomme plus le numéro du prochain hôte
+  const next = store.data.nextId;
+  const ids = ['198.51.100.91', '198.51.100.92'].map((ip) => {
+    cs.decide({ ip, scenario: 'manual', reason: 'test', origin: 'manual', minutes: 5 });
+    return cs.activeDecision(ip).id;
+  });
+  t('blocages : numéros à part, uniques, numéro du prochain hôte inchangé', store.data.nextId === next && ids[1] === ids[0] + 1 && ids[0] >= 1e9);
+  const all = [...store.data.crowdsec.alerts, ...(store.data.crowdsec.listHits || [])].filter((a) => a.id >= 1e9).map((a) => a.id);
+  t('détections et listes : aucun numéro en double', all.length > 2 && new Set(all).size === all.length);
+  cs.unban(ids[0], 'test');
+  t('déblocage par ce numéro', !cs.isBanned('198.51.100.91') && cs.isBanned('198.51.100.92'));
+}
+
 console.log(fails ? `${fails} échec(s)` : 'Tous les tests unitaires CrowdSec passent');
 process.exit(fails ? 1 : 0);
