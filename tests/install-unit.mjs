@@ -82,6 +82,29 @@ if (process.platform === 'linux') {
     assert.equal(reopen(':'), '750 adm -m u:www-data:--x|750 adm -b|a.log|hup');
   });
 }
+if (process.platform === 'linux') {
+  ok('purge : archives de plus de 30 jours supprimées, même d\'un hôte sans trafic ; journaux en cours gardés', () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'rpm-purge-'));
+    try {
+      const body = stanzas[0].body.split(/^ *lastaction\n/m)[1].split(/^ *endscript/m)[0].replaceAll('/var/log/nginx/rpm', d);
+      const put = (name, days) => {
+        fs.writeFileSync(path.join(d, name), 'x');
+        const t = Date.now() / 1000 - days * 86400 - 60;
+        fs.utimesSync(path.join(d, name), t, t);
+      };
+      for (const f of ['a_access.log.2.gz', 'a_access.log.1', 'modsec_audit.log.3.gz', 'b_error.log-20261101']) put(f, 30);
+      const keep = ['a_access.log', 'a_access.log.4.gz', 'autre.txt', 'c_access.log.1'];
+      put('a_access.log', 90); // journal en cours d'un hôte sans trafic
+      put('autre.txt', 90);
+      put('a_access.log.4.gz', 29);
+      put('c_access.log.1', 1);
+      bash(body);
+      assert.deepEqual(fs.readdirSync(d).sort(), keep.sort());
+    } finally {
+      fs.rmSync(d, { recursive: true, force: true });
+    }
+  });
+}
 ok('réglages d\'archivage en 644 (sinon ignorés par logrotate)', () => {
   assert.match(script, /\nEOF\n[^\n]*\nchmod 644 \/etc\/logrotate\.d\/rpm-proxy\n/);
 });

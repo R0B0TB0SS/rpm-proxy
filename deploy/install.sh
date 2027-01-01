@@ -266,12 +266,12 @@ EOF
 chmod 755 /etc/letsencrypt/renewal-hooks/deploy/rpm-proxy-reload-nginx.sh
 systemctl enable --now certbot.timer 2>/dev/null || true
 
-echo "==> Journaux nginx par hôte (rotation quotidienne, 31 jours)"
+echo "==> Journaux nginx par hôte (rotation quotidienne, purge après 30 jours)"
 cat > /etc/logrotate.d/rpm-proxy <<'EOF'
 # Tous les journaux sauf modsec_audit.log (motifs disjoints : logrotate refuse un fichier cité deux fois)
 /var/log/nginx/rpm/[!m]*.log /var/log/nginx/rpm/m[!o]*.log /var/log/nginx/rpm/mo[!d]*.log /var/log/nginx/rpm/mod[!s]*.log {
     daily
-    rotate 31
+    rotate 30
     missingok
     notifempty
     compress
@@ -296,13 +296,18 @@ cat > /etc/logrotate.d/rpm-proxy <<'EOF'
         # Secours : un processus écrit encore dans une archive après 5 secondes
         if archived; then kill -HUP "$(cat /run/nginx.pid)"; fi
     endscript
+    lastaction
+        # « rotate » compte des archives, pas des jours : un hôte peu visité ou supprimé garderait les siennes
+        # pendant des mois. Toutes les archives du dossier de plus de 30 jours sont donc supprimées.
+        find /var/log/nginx/rpm -maxdepth 1 -type f \( -name '*.log.[0-9]*' -o -name '*.log-[0-9]*' \) -mtime +29 -delete
+    endscript
 }
 # Alertes du pare-feu applicatif : ModSecurity ouvre ce fichier au démarrage de nginx et ne le rouvre jamais
 # (ni sur USR1, ni au rechargement). Renommé, il recevrait encore les alertes et le panel n'en verrait plus :
 # il est donc copié puis vidé sur place.
 /var/log/nginx/rpm/modsec_audit.log {
     daily
-    rotate 31
+    rotate 30
     missingok
     notifempty
     compress

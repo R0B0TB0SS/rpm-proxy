@@ -106,9 +106,9 @@ await check('archive tronquée : signalée, les autres fichiers restent lus', as
   assert.equal(r.incomplete, true);
   assert.ok(urls({ lines: r.lines.filter((l) => l.includes('"')) }).includes('/hier'));
 });
-await check('journal du service : gardé par jour, 31 jours, jamais lisible par d\'autres', async () => {
+await check('journal du service : gardé par jour, purgé après 30 jours, jamais lisible par d\'autres', async () => {
   const dir = path.join(process.env.RPM_DATA_DIR, 'service-logs');
-  logs.keepServiceLines(['INFO très ancien'], at(40).getTime());
+  logs.keepServiceLines(['INFO très ancien'], at(32).getTime());
   logs.keepServiceLines(['INFO hier'], at(1).getTime());
   logs.keepServiceLines(['INFO auj'], Date.now());
   assert.deepEqual(fs.readdirSync(dir).sort(), [`rpm-${iso(at(1))}.log`, `rpm-${iso(at(0))}.log`]);

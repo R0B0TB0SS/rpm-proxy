@@ -18,7 +18,7 @@ const dayOf = (t) => {
 };
 
 // Le journal du service est aussi gardé sur disque, un fichier par jour, autant de jours que ceux de nginx
-const KEEP_DAYS = 31;
+const KEEP_DAYS = 30;
 const MAX_DAY_BYTES = 20 * 1024 * 1024;
 const serviceDir = () => path.join(config.dataDir, 'service-logs');
 const SERVICE_FILE = /^rpm-(\d{4}-\d\d-\d\d)\.log$/;
