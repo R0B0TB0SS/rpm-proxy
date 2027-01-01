@@ -4,7 +4,7 @@
 
 - `rpm-proxy renumber` fonctionne avec le Node.js de Debian. La commande s'arrêtait aussitôt, sans rien modifier, avec l'erreur « setegid() disabled: io_uring may be enabled ».
 - Si seul le redémarrage de RPM échoue à la fin, le message le dit clairement, avec la commande à lancer.
-- Après une coupure pendant la renumérotation ou pendant `rpm-proxy rollback`, relancer `rpm-proxy renumber` termine l'opération et redémarre RPM.
+- Après une coupure, relancer la même commande (`rpm-proxy renumber` ou `rpm-proxy rollback`) termine l'opération et redémarre RPM.
 
 ## 1.0.3
 
