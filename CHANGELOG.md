@@ -5,6 +5,7 @@
 - **Streams avec routage SNI : option « Refuser tous les autres noms ».** Seuls les noms de domaine de vos routes passent. Toute autre connexion, ou une connexion sans nom, est fermée aussitôt au lieu d'aller à la destination par défaut, qui n'est alors plus demandée. L'option est désactivée par défaut : vos streams actuels ne changent pas.
 - **Numérotation des hôtes corrigée.** Chaque blocage CrowdSec prenait un numéro dans le même compteur que les hôtes : un nouvel hôte pouvait s'appeler « #929 ». Les blocages ont maintenant leur propre compteur.
 - **Nouvelle commande `rpm-proxy renumber`** : remet en ordre les numéros existants (1, 2, 3… pour chaque type : hôtes, streams, certificats, listes d'accès, comptes). Les liens entre éléments, les journaux et les statistiques suivent. Une sauvegarde complète est faite avant, et `rpm-proxy renumber --apercu` montre les changements sans rien modifier. Rien n'est renuméroté tant que vous ne lancez pas la commande.
+- Routage SNI : les noms de domaine longs (48 caractères et plus) sont acceptés. Panel en anglais : « Aucun » est traduit dans la colonne SSL des streams.
 
 ## 1.0.2
 

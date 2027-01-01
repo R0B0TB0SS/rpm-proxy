@@ -995,9 +995,10 @@ include ${D()}/dead_host/*.conf;
 `;
   // Cache de sessions TLS des streams (zone distincte de celle du bloc http)
   const streamSsl = d.streams.some((x) => x.enabled && x.tcp && sslFor(x.certificateId));
+  const sni = d.streams.some((x) => x.enabled && x.sni?.enabled);
   files['stream.conf'] = `# Inclus au niveau principal de /etc/nginx/nginx.conf
 stream {
-${streamSsl ? '    ssl_session_cache shared:RpmStreamSSL:10m;\n    ssl_session_timeout 1d;\n' : ''}    include ${D()}/stream/*.conf;
+${streamSsl ? '    ssl_session_cache shared:RpmStreamSSL:10m;\n    ssl_session_timeout 1d;\n' : ''}${sni ? '    map_hash_bucket_size 512; # noms de domaine longs (routage SNI)\n' : ''}    include ${D()}/stream/*.conf;
 }
 `;
   Object.assign(files, treeCerts);

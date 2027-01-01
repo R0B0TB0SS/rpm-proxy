@@ -57,12 +57,21 @@ export function freeCertName(id) {
   return `rpm-${n}`;
 }
 
+// Dossier d'un certificat importé : même règle
+const customDir = (cert) => path.basename(cert.certDir || `custom-${cert.id}`);
+export function freeCertDir(id) {
+  const used = new Set(store.data.certificates.filter((c) => c.provider !== 'letsencrypt').map(customDir));
+  let n = id;
+  while (used.has(`custom-${n}`) || fs.existsSync(path.join(config.customCertDir, `custom-${n}`))) n += 1e6;
+  return `custom-${n}`;
+}
+
 export function certFiles(cert) {
   if (cert.provider === 'letsencrypt') {
     const dir = path.join(config.letsencryptDir, 'live', certName(cert));
     return { cert: path.join(dir, 'fullchain.pem'), key: path.join(dir, 'privkey.pem') };
   }
-  const dir = path.join(config.customCertDir, `custom-${cert.id}`);
+  const dir = path.join(config.customCertDir, customDir(cert));
   return { cert: path.join(dir, 'fullchain.pem'), key: path.join(dir, 'privkey.pem') };
 }
 

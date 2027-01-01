@@ -368,15 +368,24 @@ async function healthy(expected, log) {
 async function restore(b, log, logFile) {
   log(`retour à la version ${b.version} (sauvegarde ${b.id})`);
   if (!P.install) spawnSync('systemctl', ['stop', 'rpm-proxy']);
+  // Renumérotation (deploy/renumber.mjs) interrompue : terminée avant de remplacer les données
+  let renum = null;
+  const renumDirs = { dataDir: P.data, logDir: E.RPM_LOG_DIR || '/var/log/nginx/rpm', updates: P.updates };
+  try {
+    const mod = path.join(P.app, 'deploy', 'renumber.mjs');
+    if (fs.existsSync(mod)) {
+      renum = await import(pathToFileURL(mod).href);
+      const m = renum.recover(renumDirs);
+      if (m) log(m);
+    }
+  } catch (e) {
+    log(`renumérotation interrompue non terminée : ${e.message}`);
+  }
   const t = spawnSync('tar', ['-xzf', dir('backups', b.id, 'data.tar.gz'), '--absolute-names', '-C', '/'], { encoding: 'utf8' });
   if (t.status !== 0) log(`restauration des données : ${t.stderr.slice(0, 200)}`);
   // Sauvegarde d'avant « rpm-proxy renumber » : les journaux retrouvent aussi leurs anciens numéros
   try {
-    const mod = path.join(P.app, 'deploy', 'renumber.mjs');
-    if (t.status === 0 && fs.existsSync(mod)) {
-      const { undoAfterRestore } = await import(pathToFileURL(mod).href);
-      for (const m of undoAfterRestore({ dataDir: P.data, logDir: E.RPM_LOG_DIR || '/var/log/nginx/rpm', updates: P.updates })) log(m);
-    }
+    if (t.status === 0 && renum) for (const m of renum.undoAfterRestore(renumDirs)) log(m);
   } catch (e) {
     log(`numéros des journaux non rétablis : ${e.message}`);
   }

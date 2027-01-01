@@ -10,7 +10,7 @@ import { config } from './config.js';
 import { store } from './store.js';
 import * as v from './util.js';
 import { applyNginx, renderProxyHost, renderRedirectionHost, renderDeadHost, renderStream, nginxCaps, rateCfg, wafCfg, wafGlobal } from './nginx.js';
-import { DNS_PROVIDERS, KEY_TYPES, DEFAULT_KEY_TYPE, normalizeKeyType, freeCertName, publicCert, saveCustom, requestLetsEncrypt, revokeAndDelete, jobLog, refreshExpiry } from './certs.js';
+import { DNS_PROVIDERS, KEY_TYPES, DEFAULT_KEY_TYPE, normalizeKeyType, freeCertName, freeCertDir, publicCert, saveCustom, requestLetsEncrypt, revokeAndDelete, jobLog, refreshExpiry } from './certs.js';
 import { beginLogin, completeLogin, ssoRole, resetOidcClient, testDiscovery, allowedOrigins, callbackUrl, endSessionUrl } from './oidc.js';
 import * as ssoVerify from './ssoverify.js';
 import { page, btn } from './pages.js';
@@ -458,7 +458,15 @@ function streamInput(b, selfId) {
   // Absent de la requête (ancien client, intégration) : routes actuelles conservées, et revérifiées
   const sniReq = b.sni === undefined ? prevSni : b.sni;
   // Autres noms refusés : la destination par défaut ne sert pas, elle est facultative
-  const noDest = v.bool(sniReq?.enabled) && sniRejects(sniReq, prevSni) && (!b.forwardHost || !b.forwardPort);
+  // (le panel la masque : une valeur vide ou invalide y est donc ignorée)
+  const validDest = () => {
+    try {
+      return !!(v.hostValue(b.forwardHost, '') && v.port(b.forwardPort, ''));
+    } catch {
+      return false;
+    }
+  };
+  const noDest = v.bool(sniReq?.enabled) && sniRejects(sniReq, prevSni) && !validDest();
   const s = {
     incomingPort: v.port(b.incomingPort, 'Port entrant'),
     forwardHost: noDest ? '' : v.hostValue(b.forwardHost, 'Hôte de destination'),
@@ -1823,7 +1831,8 @@ export function buildAdmin() {
     const b = req.body || {};
     if (b.provider === 'custom') {
       return mutate((d) => {
-        const c = { id: store.nextIdFor('certificates'), provider: 'custom', niceName: String(b.niceName || '').trim() || 'Certificat importé', domains: [], status: 'valid', createdAt: new Date().toISOString() };
+        const id = store.nextIdFor('certificates');
+        const c = { id, certDir: freeCertDir(id), provider: 'custom', niceName: String(b.niceName || '').trim() || 'Certificat importé', domains: [], status: 'valid', createdAt: new Date().toISOString() };
         saveCustom(c, String(b.certificate || ''), String(b.certificateKey || ''), String(b.intermediate || ''));
         const info = publicCert(c).onDisk;
         c.domains = info?.names || [];

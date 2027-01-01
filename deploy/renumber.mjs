@@ -3,10 +3,11 @@
 //
 // Avant la 1.0.3, tous les éléments et les blocages CrowdSec partageaient un seul compteur : un nouvel hôte pouvait
 // porter le n° 929. Cette commande donne à chaque type d'élément ses propres numéros (1, 2, 3…), dans l'ordre de
-// création, et corrige tout ce qui dépend d'un numéro : liens entre éléments, journaux, certificats importés, cache.
+// création, et corrige tout ce qui dépend d'un numéro : liens entre éléments, journaux, cache.
 //
 // Le service est arrêté pendant l'opération ; nginx continue de servir les sites. Une sauvegarde complète est faite
-// avant (« rpm-proxy rollback » y revient). Au moindre échec, tout est remis comme avant.
+// avant (« rpm-proxy rollback » y revient). Si nginx refuse la configuration, tout est remis comme avant ; après une
+// coupure, l'opération est terminée au démarrage suivant de RPM.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -49,8 +50,14 @@ export function remap(data, maps) {
   const ref = (x, field, key) => {
     if (x[field]) x[field] = maps[key][x[field]] ?? Number(x[field]) + FAR;
   };
-  // Certbot connaît un certificat par son nom, tiré de l'ancien numéro : ce nom est figé
-  for (const c of d.certificates || []) if (c.provider === 'letsencrypt' && !c.certName) c.certName = `rpm-${c.id}`;
+  // Les fichiers d'un certificat portent l'ancien numéro (nom chez certbot, dossier d'un certificat importé) : ce nom
+  // est figé, rien n'est déplacé
+  for (const c of d.certificates || []) {
+    if (c.provider === 'letsencrypt') c.certName ||= `rpm-${c.id}`;
+    else c.certDir ||= `custom-${c.id}`;
+  }
+  // Rappels d'expiration déjà envoyés, notés par numéro de certificat
+  for (const k of Object.keys(d.notifyOnce || {})) if (k.startsWith('cert-')) delete d.notifyOnce[k];
   // Nouveaux dossiers de cache : aucun reste de l'ancienne numérotation n'est relu
   const cacheVersion = Math.max(0, ...(d.proxyHosts || []).map((h) => h.cacheVersion || 1)) + 1;
   for (const h of d.proxyHosts || []) h.cacheVersion = cacheVersion;
@@ -79,50 +86,15 @@ const ls = (dir) => {
     throw e;
   }
 };
-// Renommages à faire dans un dossier. « parse » rend [type, numéro, fin du nom] ou null. Les numéros présents sur le
-// disque mais absents du plan (éléments supprimés) sont repoussés au-delà de FAR ; « all » contient alors tout le plan.
-export function fileOps(dir, parse, build, maps) {
-  const files = ls(dir).map((name) => ({ name, p: parse(name) })).filter((f) => f.p);
-  const all = {};
-  for (const kind of new Set(files.map((f) => f.p[0]))) {
-    const map = { ...(maps[kind] || {}) };
-    const used = new Set(Object.values(map));
-    const lost = [...new Set(files.filter((f) => f.p[0] === kind && map[f.p[1]] === undefined).map((f) => f.p[1]))];
-    for (const id of lost.filter((x) => x >= FAR && !used.has(x))) {
-      map[id] = id;
-      used.add(id);
-    }
-    for (const id of lost.filter((x) => map[x] === undefined)) {
-      let to = id + FAR;
-      while (used.has(to)) to += FAR;
-      map[id] = to;
-      used.add(to);
-    }
-    all[kind] = map;
-  }
-  const ops = [];
-  files.forEach((f, i) => {
-    const to = all[f.p[0]][f.p[1]];
-    if (to !== f.p[1]) ops.push({ from: path.join(dir, f.name), tmp: path.join(dir, `.rpm-renum-${i}-${f.name}`), to: path.join(dir, build(f.p[0], to, f.p[2])) });
-  });
-  return { ops, all };
-}
-const LOG_RE = /^(proxy-host|redirection-host|dead-host)-(\d{1,15})(_(?:access|error)\.log.*)$/;
-const logOps = (dir, byKind) => fileOps(dir, (n) => {
-  const m = LOG_RE.exec(n);
-  return m && [m[1], Number(m[2]), m[3]];
-}, (kind, id, rest) => `${kind}-${id}${rest}`, byKind);
-const certOps = (dir, map) => fileOps(dir, (n) => {
-  const m = /^custom-(\d{1,15})$/.exec(n);
-  return m && ['custom', Number(m[1]), ''];
-}, (kind, id) => `custom-${id}`, { custom: map });
 
-// Les données appartiennent à « rpm-proxy » : root y agit sous cette identité, pour qu'un lien posé dans ce dossier
-// ne puisse jamais faire écrire root ailleurs.
-function asOwner(owner, fn) {
-  if (!owner || process.geteuid?.() !== 0 || owner.uid === 0) return fn();
-  process.setegid(owner.gid);
-  process.seteuid(owner.uid);
+// ------------------------------------------------ Données ------------------------------------------------
+// Elles appartiennent à « rpm-proxy » : root les lit et les écrit sous cette identité (celle du dossier, dont le
+// parent est à root), pour qu'un lien posé là ne puisse jamais faire lire ou écrire root ailleurs.
+function asOwner(dataDir, fn) {
+  const st = fs.lstatSync(dataDir);
+  if (process.geteuid?.() !== 0 || st.uid === 0) return fn();
+  process.setegid(st.gid);
+  process.seteuid(st.uid);
   try {
     return fn();
   } finally {
@@ -130,125 +102,203 @@ function asOwner(owner, fn) {
     process.setegid(0);
   }
 }
+const dbPath = (dataDir) => path.join(dataDir, 'db.json');
+const readDb = (dataDir) => asOwner(dataDir, () => {
+  if (!fs.lstatSync(dbPath(dataDir)).isFile()) throw new Error('db.json n\'est pas un fichier ordinaire');
+  return fs.readFileSync(dbPath(dataDir), 'utf8');
+});
+const writeDb = (dataDir, text) => asOwner(dataDir, () => {
+  const tmp = `${dbPath(dataDir)}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+  fs.writeFileSync(tmp, text, { mode: 0o600, flag: 'wx' });
+  fs.renameSync(tmp, dbPath(dataDir));
+});
 const writeRoot = (file, value) => {
   const tmp = `${file}.tmp`;
   fs.writeFileSync(tmp, typeof value === 'string' ? value : JSON.stringify(value), { mode: 0o600 });
   fs.renameSync(tmp, file);
 };
-function writeDb(file, text, owner) {
-  asOwner(owner, () => {
-    const tmp = `${file}.${crypto.randomBytes(6).toString('hex')}.tmp`;
-    fs.writeFileSync(tmp, text, { mode: 0o600, flag: 'wx' });
-    fs.renameSync(tmp, file);
-  });
+const sha = (text) => crypto.createHash('sha256').update(text).digest('hex');
+const numberingOf = (text) => Number(JSON.parse(text).numbering) || 0;
+
+// ------------------------------------------------ Journaux ------------------------------------------------
+const LOG_RE = /^(proxy-host|redirection-host|dead-host)-(\d{1,15})(_(?:access|error)\.log.*)$/;
+const TMP = '.rpm-renum-';
+
+// Plan complet des journaux. Les numéros présents sur le disque mais absents du plan (éléments supprimés) sont
+// repoussés au-delà de FAR.
+function logMap(dir, byKind) {
+  const all = {};
+  for (const name of ls(dir)) {
+    const m = LOG_RE.exec(name);
+    if (m) (all[m[1]] ??= { map: { ...(byKind[m[1]] || {}) }, lost: new Set() }).lost.add(Number(m[2]));
+  }
+  const out = {};
+  for (const [kind, { map, lost }] of Object.entries(all)) {
+    const used = new Set(Object.values(map));
+    const ids = [...lost].filter((id) => map[id] === undefined);
+    const put = (id, to) => {
+      map[id] = to;
+      used.add(to);
+    };
+    for (const id of ids) if (id >= FAR && !used.has(id)) put(id, id);
+    for (const id of ids.filter((x) => map[x] === undefined)) {
+      let to = id + FAR;
+      while (used.has(to)) to += FAR;
+      put(id, to);
+    }
+    out[kind] = map;
+  }
+  return out;
 }
 
-// Deux temps (ancien nom → nom provisoire → nouveau nom) : un nouveau numéro peut être l'ancien d'un autre élément.
-// L'avancement est noté sur le disque : une opération coupée net (panne) est annulée au lancement suivant.
-const move = (op, a, b, owner) => {
-  const go = () => {
-    if (fs.existsSync(b)) throw new Error(`le fichier existe déjà : ${b}`);
-    fs.renameSync(a, b);
-  };
-  return op.own ? asOwner(owner, go) : go();
-};
-function runOps(ops, owner, phase) {
-  for (const op of ops) move(op, op.from, op.tmp, owner);
-  phase(2);
-  for (const op of ops) move(op, op.tmp, op.to, owner);
-}
-function undoOps(state, owner, phase) {
-  if (state.phase === 2) {
-    for (const op of state.ops) if (!fs.existsSync(op.tmp) && fs.existsSync(op.to)) move(op, op.to, op.tmp, owner);
-    phase(1);
+// Renommage. nginx tourne pendant ce temps et peut avoir recréé un journal (rotation, rechargement, redémarrage de la
+// machine après une coupure) : son contenu est alors ajouté à la suite, jamais perdu ni bloquant (deux .gz mis bout à
+// bout forment un .gz valide).
+function moveLog(from, to) {
+  if (!fs.existsSync(to)) return fs.renameSync(from, to);
+  const a = fs.openSync(from, 'r');
+  const b = fs.openSync(to, 'a');
+  try {
+    const buf = Buffer.alloc(1 << 20);
+    for (let n = fs.readSync(a, buf); n > 0; n = fs.readSync(a, buf)) for (let o = 0; o < n;) o += fs.writeSync(b, buf, o, n - o);
+  } finally {
+    fs.closeSync(a);
+    fs.closeSync(b);
   }
-  for (const op of state.ops) if (fs.existsSync(op.tmp)) move(op, op.tmp, op.from, owner);
+  return fs.rmSync(from);
+}
+// Deux temps, car un nouveau numéro peut être l'ancien d'un autre élément : 1) ancien nom → nom provisoire, qui porte
+// le nouveau numéro ; 2) nom provisoire → nouveau nom. Le dossier est relu à chaque fois : reprendre après une coupure
+// revient à continuer.
+function moveLogs(dir, job, save) {
+  let count = 0;
+  if (job.phase !== 2) {
+    for (const name of ls(dir)) {
+      const m = LOG_RE.exec(name);
+      const to = m && job.logs[m[1]]?.[m[2]];
+      if (!to || to === Number(m[2])) continue;
+      moveLog(path.join(dir, name), path.join(dir, `${TMP}${m[1]}-${to}${m[3]}`));
+      count++;
+    }
+    job.phase = 2;
+    save();
+  }
+  for (const name of ls(dir)) if (name.startsWith(TMP) && LOG_RE.test(name.slice(TMP.length))) moveLog(path.join(dir, name), path.join(dir, name.slice(TMP.length)));
+  return count;
+}
+
+// ------------------------------------------------ Opération ------------------------------------------------
+// pending.json (dossier root) décrit l'opération en cours :
+//   forward : données puis journaux vers les nouveaux numéros. db.json est le point de bascule : tant qu'il n'est pas
+//             écrit, il n'y a rien à défaire ; une fois écrit, on termine les journaux et on ne revient jamais sur les
+//             données, qui peuvent avoir changé depuis.
+//   undo    : retour aux anciens numéros (nginx a refusé la configuration, ou « rpm-proxy rollback »).
+const files = (updates) => {
+  const work = path.join(updates, 'renumber');
+  return { work, pending: path.join(work, 'pending.json'), before: path.join(work, 'before.json'), done: (n) => path.join(work, `${n}.json`) };
+};
+const inverse = (logs) => Object.fromEntries(Object.entries(logs).map(([kind, m]) => [kind, Object.fromEntries(Object.entries(m).map(([a, b]) => [b, Number(a)]))]));
+
+export const isPending = ({ updates }) => fs.existsSync(files(updates).pending);
+
+// Termine une opération interrompue. Appelé au démarrage de RPM (en root, avant le service), par « renumber » et par
+// « rollback ». Rend une phrase, ou null s'il n'y avait rien à faire.
+export function recover({ dataDir, logDir, updates }) {
+  const F = files(updates);
+  if (!fs.existsSync(F.pending)) return null;
+  const job = JSON.parse(fs.readFileSync(F.pending, 'utf8'));
+  const save = () => writeRoot(F.pending, job);
+  const finish = (msg) => {
+    fs.rmSync(F.pending);
+    fs.rmSync(F.before, { force: true });
+    return msg;
+  };
+  if (job.kind === 'forward') {
+    if (numberingOf(readDb(dataDir)) < job.n) {
+      fs.rmSync(F.done(job.n), { force: true });
+      return finish('Renumérotation interrompue avant tout changement : rien à reprendre.');
+    }
+    moveLogs(logDir, job, save);
+    return finish('Renumérotation interrompue : terminée.');
+  }
+  if (job.restore && fs.existsSync(F.before)) {
+    const now = readDb(dataDir);
+    if (numberingOf(now) === job.n) {
+      // Données modifiées depuis : copie de ce qui va être remplacé, rien n'est jamais perdu
+      if (sha(now) !== job.sha) writeRoot(path.join(F.work, `remplace-${Date.now()}.db.json`), now);
+      writeDb(dataDir, fs.readFileSync(F.before, 'utf8'));
+    }
+  }
+  moveLogs(logDir, job, save);
+  fs.rmSync(F.done(job.n), { force: true });
+  return finish('Retour aux anciens numéros : terminé.');
 }
 
 // Après « rpm-proxy rollback » vers une sauvegarde antérieure : les données ont retrouvé leurs anciens numéros, les
 // journaux (hors sauvegarde) doivent les retrouver aussi.
-export function undoAfterRestore({ dataDir, logDir, updates }) {
-  const dir = path.join(updates, 'renumber');
-  const done = ls(dir).map((f) => Number(/^(\d+)\.json$/.exec(f)?.[1])).filter(Boolean).sort((a, b) => b - a);
+export function undoAfterRestore(dirs) {
+  const F = files(dirs.updates);
+  const done = ls(F.work).map((f) => Number(/^(\d+)\.json$/.exec(f)?.[1])).filter(Boolean).sort((a, b) => b - a);
   if (!done.length) return [];
-  const current = Number(JSON.parse(fs.readFileSync(path.join(dataDir, 'db.json'), 'utf8')).numbering) || 0;
+  const current = numberingOf(readDb(dirs.dataDir));
   const out = [];
   for (const n of done.filter((x) => x > current)) {
-    const file = path.join(dir, `${n}.json`);
-    const { logs } = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const inverse = Object.fromEntries(Object.entries(logs).map(([kind, m]) => [kind, Object.fromEntries(Object.entries(m).map(([a, b]) => [b, Number(a)]))]));
-    const { ops } = logOps(logDir, inverse);
-    runOps(ops, null, () => {});
-    fs.rmSync(file);
-    out.push(`journaux : anciens numéros rétablis (${ops.length} fichier${ops.length > 1 ? 's' : ''})`);
+    const logs = logMap(dirs.logDir, inverse(JSON.parse(fs.readFileSync(F.done(n), 'utf8')).logs));
+    writeRoot(F.pending, { kind: 'undo', n, phase: 1, logs });
+    recover(dirs);
+    out.push('journaux : anciens numéros rétablis');
   }
   return out;
 }
 
 // dirs : { dataDir, logDir, cacheDir, updates } ; hooks : { stop, start, apply, backup, log }
 export function execute(dirs, hooks) {
-  const dbFile = path.join(dirs.dataDir, 'db.json');
-  const work = path.join(dirs.updates, 'renumber');
-  const pendingFile = path.join(work, 'pending.json');
-  const beforeFile = path.join(work, 'before.json');
-  fs.mkdirSync(work, { recursive: true, mode: 0o700 });
-  const st = fs.statSync(dbFile);
-  const owner = { uid: st.uid, gid: st.gid };
-  const abort = () => {
-    const state = JSON.parse(fs.readFileSync(pendingFile, 'utf8'));
-    undoOps(state, owner, (p) => writeRoot(pendingFile, { ...state, phase: p }));
-    writeDb(dbFile, fs.readFileSync(beforeFile, 'utf8'), owner);
-    fs.rmSync(path.join(work, `${state.n}.json`), { force: true });
-    fs.rmSync(pendingFile);
-    fs.rmSync(beforeFile, { force: true });
-  };
-  hooks.stop();
-  let done = false;
+  const F = files(dirs.updates);
+  fs.mkdirSync(F.work, { recursive: true, mode: 0o700 });
+  let version = 0;
   try {
-    if (fs.existsSync(pendingFile)) {
-      abort();
-      hooks.log('Une renumérotation interrompue a été annulée.');
-    }
-    const text = asOwner(owner, () => fs.readFileSync(dbFile, 'utf8'));
+    hooks.stop();
+    const resumed = recover(dirs);
+    if (resumed) hooks.log(resumed);
+    const text = readDb(dirs.dataDir);
     const data = JSON.parse(text);
     const { maps, changes } = plan(data);
+    const s = changes.length > 1 ? 's' : '';
     const next = remap(data, maps);
-    next.audit = [{ ts: new Date().toISOString(), user: 'ligne de commande', action: 'éléments renumérotés', detail: `${changes.length} numéro${changes.length > 1 ? 's' : ''} changé${changes.length > 1 ? 's' : ''}` }, ...(next.audit || [])].slice(0, 1000);
+    next.audit = [{ ts: new Date().toISOString(), user: 'ligne de commande', action: 'éléments renumérotés', detail: `${changes.length} numéro${s} changé${s}` }, ...(next.audit || [])].slice(0, 1000);
     hooks.backup();
-    const logs = logOps(dirs.logDir, Object.fromEntries(Object.entries(LOG_KINDS).map(([kind, key]) => [kind, maps[key]])));
-    const certs = certOps(path.join(dirs.dataDir, 'certs'), maps.certificates);
-    const ops = [...logs.ops, ...certs.ops.map((o) => ({ ...o, own: true }))];
-    writeRoot(beforeFile, text);
-    writeRoot(pendingFile, { n: next.numbering, phase: 1, ops });
+    const logs = logMap(dirs.logDir, Object.fromEntries(Object.entries(LOG_KINDS).map(([kind, key]) => [kind, maps[key]])));
+    writeRoot(F.before, text);
+    writeRoot(F.pending, { kind: 'forward', n: next.numbering, phase: 1, logs });
+    writeRoot(F.done(next.numbering), { logs });
+    const written = JSON.stringify(next, null, 2);
+    writeDb(dirs.dataDir, written);
+    const job = JSON.parse(fs.readFileSync(F.pending, 'utf8'));
+    moveLogs(dirs.logDir, job, () => writeRoot(F.pending, job));
+    // Données et journaux sont cohérents : une coupure à partir d'ici ne demande plus aucune reprise
+    fs.rmSync(F.pending);
     try {
-      runOps(ops, owner, (p) => writeRoot(pendingFile, { n: next.numbering, phase: p, ops }));
-      writeDb(dbFile, JSON.stringify(next, null, 2), owner);
-      writeRoot(path.join(work, `${next.numbering}.json`), { logs: logs.all });
       hooks.apply();
     } catch (e) {
-      abort();
+      writeRoot(F.pending, { kind: 'undo', restore: true, sha: sha(written), n: next.numbering, phase: 1, logs: logMap(dirs.logDir, inverse(logs)) });
+      recover(dirs);
       try {
         hooks.apply();
       } catch { /* la configuration active n'a pas changé */ }
       throw e;
     }
-    fs.rmSync(pendingFile);
-    fs.rmSync(beforeFile, { force: true });
-    done = true;
-    // Anciens dossiers de cache (les nouveaux portent la nouvelle version)
-    const v = next.proxyHosts?.[0]?.cacheVersion || 0;
-    const caches = `${dirs.cacheDir}-hosts`;
-    for (const f of ls(caches)) {
-      const m = /^h\d+-v(\d+)$/.exec(f);
-      if (m && Number(m[1]) < v) fs.rmSync(path.join(caches, f), { recursive: true, force: true });
-    }
-    return { changes, files: ops.length };
-  } catch (e) {
-    // Nettoyage du cache seulement : la renumérotation est faite
-    if (done) return { changes: [], files: 0, warning: e.message };
-    throw e;
+    fs.rmSync(F.before, { force: true });
+    version = next.proxyHosts?.[0]?.cacheVersion || 0;
+    return { changes };
   } finally {
     hooks.start();
+    // Anciens dossiers de cache (les nouveaux portent la nouvelle version) : sans importance en cas d'échec
+    try {
+      for (const f of ls(`${dirs.cacheDir}-hosts`)) {
+        const m = /^h\d+-v(\d+)$/.exec(f);
+        if (m && Number(m[1]) < version) fs.rmSync(path.join(`${dirs.cacheDir}-hosts`, f), { recursive: true, force: true });
+      }
+    } catch { /* supprimés plus tard, avec l'hôte */ }
   }
 }
 
@@ -263,7 +313,7 @@ const running = (name) => ls('/proc').some((p) => {
 });
 
 async function main(argv) {
-  const known = ['--apercu', '--oui'];
+  const known = ['--apercu', '--oui', '--reprise'];
   const bad = argv.find((a) => !known.includes(a));
   if (bad) {
     console.log('Usage : rpm-proxy renumber [--apercu] [--oui]\n  --apercu  montre les changements sans rien modifier\n  --oui     ne demande pas de confirmation');
@@ -276,8 +326,14 @@ async function main(argv) {
   const { config } = await import('../src/config.js');
   const updater = await import('./updater.mjs');
   const dirs = { dataDir: config.dataDir, logDir: config.logDir, cacheDir: config.cacheDir, updates: updater.P.updates };
-  const interrupted = fs.existsSync(path.join(dirs.updates, 'renumber', 'pending.json'));
-  const data = JSON.parse(fs.readFileSync(path.join(dirs.dataDir, 'db.json'), 'utf8'));
+  // Interne : lancé en root par systemd avant le service, seulement si une opération a été interrompue
+  if (argv.includes('--reprise')) {
+    console.log(recover(dirs) || 'Rien à reprendre.');
+    return 0;
+  }
+  const interrupted = isPending(dirs);
+  if (interrupted) console.log("Une renumérotation a été interrompue : elle sera d'abord terminée (ou l'est au redémarrage de RPM).\n");
+  const data = JSON.parse(readDb(dirs.dataDir));
   const { changes } = plan(data);
   if (!interrupted && !changes.length && data.numbering) {
     console.log('Les numéros sont déjà en ordre : rien à faire.');
@@ -314,14 +370,13 @@ async function main(argv) {
     backup: () => console.log(`Sauvegarde : ${updater.backupNow('avant renumérotation').id}`),
     log: (m) => console.log(m),
   });
-  if (r.warning) console.log(`Ancien cache non supprimé : ${r.warning}`);
-  console.log(`Terminé : ${changes.length} numéro(s) changé(s). Pour revenir en arrière : rpm-proxy rollback`);
+  console.log(`Terminé : ${r.changes.length} numéro(s) changé(s). Pour revenir en arrière : rpm-proxy rollback`);
   return 0;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main(process.argv.slice(2)).then((c) => process.exit(c), (e) => {
-    console.error(`Erreur : ${e.message}\nRien n'a été changé, sauf indication contraire ci-dessus.`);
+    console.error(`Erreur : ${e.message}\nLes numéros n'ont pas été changés.`);
     process.exit(1);
   });
 }

@@ -327,7 +327,7 @@ En cas de blocage, depuis l'hôte : `pct exec 120 -- rpm-proxy reset-admin`.
 Avant la 1.0.3, les hôtes et les blocages CrowdSec partageaient un seul compteur : un nouvel hôte pouvait porter le n° 929. `rpm-proxy renumber` renumérote les hôtes, redirections, hôtes 404, streams, certificats, listes d'accès et comptes à partir de 1, par type et dans l'ordre de création. Chaque type a ensuite son propre compteur.
 
 - Tout suit : certificat et liste d'accès de chaque hôte, liens d'accès, sessions, jetons, journaux et statistiques. Le cache des hôtes est vidé.
-- Les sites restent en ligne ; le panel s'arrête quelques secondes. En cas d'échec, tout est remis comme avant.
+- Les sites restent en ligne ; le panel s'arrête quelques secondes. Si nginx refuse la configuration, tout est remis comme avant ; après une coupure, l'opération se termine au démarrage suivant de RPM.
 - Les journaux d'hôtes déjà supprimés prennent un numéro au-delà de 1 000 000, pour ne jamais être attribués à un hôte actuel.
 - **À adapter ensuite** : les scripts et intégrations qui utilisent un numéro dans l'API.
 
@@ -357,7 +357,7 @@ Dans la fenêtre d'un hôte (proxy, redirection, 404) ou d'un stream, onglet Dé
 
 ## Routage SNI (streams TCP)
 
-Un stream TCP peut répartir un seul port entre plusieurs services qui gèrent eux-mêmes leur certificat (Nextcloud AIO, serveur de messagerie, VPN sur 443…) : nginx lit le nom de domaine annoncé dans la poignée de main TLS (`ssl_preread`), **sans déchiffrer**, et transmet la connexion intacte au service de la route correspondante (noms exacts ou jokers `*.exemple.fr`). Les connexions sans nom reconnu, ou sans SNI, vont à la destination par défaut du stream. Avec l'option **« Refuser tous les autres noms »**, elles sont fermées aussitôt et aucun service ne les reçoit ; la destination par défaut n'est alors plus demandée. Le port d'entrée ne peut pas être 443 (déjà utilisé par les hôtes HTTPS de RPM) ; les blocages CrowdSec s'appliquent.
+Un stream TCP peut répartir un seul port entre plusieurs services qui gèrent eux-mêmes leur certificat (Nextcloud AIO, serveur de messagerie, VPN sur 443…) : nginx lit le nom de domaine annoncé dans la poignée de main TLS (`ssl_preread`), **sans déchiffrer**, et transmet la connexion intacte au service de la route correspondante (noms exacts ou jokers `*.exemple.fr`). Les connexions sans nom reconnu, ou sans SNI, vont à la destination par défaut du stream. Avec l'option **« Refuser tous les autres noms »**, elles sont fermées aussitôt (après 30 secondes si le client n'envoie rien) et aucun service ne les reçoit ; la destination par défaut n'est alors plus demandée. Le port d'entrée ne peut pas être 443 (déjà utilisé par les hôtes HTTPS de RPM) ; les blocages CrowdSec s'appliquent.
 
 ## Pics de trafic par hôte
 

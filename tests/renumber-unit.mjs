@@ -45,6 +45,7 @@ const DB = {
   apiTokens: [{ id: 1002, userId: 40 }],
   crowdsec: { decisions: [{ id: 800, ip: '203.0.113.1' }], alerts: [], listHits: [] },
   audit: [],
+  notifyOnce: { 'cert-7': 1, autre: 1 },
 };
 const LOGS = ['proxy-host-929_access.log', 'proxy-host-929_access.log.1', 'proxy-host-929_error.log.2.gz', 'proxy-host-2_access.log', 'proxy-host-3_access.log', 'proxy-host-1_access.log.3.gz', 'redirection-host-12_error.log', 'dead-host-9_access.log', 'default-host_access.log', 'modsec_audit.log'];
 
@@ -91,10 +92,11 @@ check('référence vers un élément disparu : ne désigne jamais un élément a
   const h = byName(n.proxyHosts, 'b.lan');
   for (const x of [h.ownerId, h.certificateId, h.accessListId, n.accessLinks[1].hostId, n.sessions[1].userId]) assert.ok(x > R.FAR, String(x));
 });
-check('certificats Let\'s Encrypt : nom certbot inchangé ; importé : dossier renommé', () => {
+check('certificats Let\'s Encrypt : nom certbot inchangé ; importé : dossier inchangé', () => {
   assert.deepEqual(n.certificates.slice(1).map((c) => c.certName), ['rpm-31', 'npm-4']);
-  assert.equal(fs.readFileSync(path.join(A.dataDir, 'certs', 'custom-1', 'privkey.pem'), 'utf8'), 'cle-7');
-  assert.ok(!fs.existsSync(path.join(A.dataDir, 'certs', 'custom-7')));
+  assert.equal(n.certificates[0].certDir, 'custom-7');
+  assert.equal(fs.readFileSync(path.join(A.dataDir, 'certs', 'custom-7', 'privkey.pem'), 'utf8'), 'cle-7');
+  assert.deepEqual(n.notifyOnce, { autre: 1 });
 });
 check('journaux : chaque hôte garde les siens, ceux d\'hôtes supprimés sont mis à part', () => {
   const s = snap(A);
@@ -150,44 +152,102 @@ check('sauvegarde impossible : rien n\'est touché', () => {
   assert.deepEqual(db(d), DB);
   assert.deepEqual(snap(d), before);
 });
-// Panne : le programme s'arrête net après k renommages ; le lancement suivant annule, puis reprend depuis le début
-check('coupure à n\'importe quel moment : état d\'origine retrouvé, puis renumérotation complète', () => {
-  const real = fs.renameSync;
-  let total = 0;
+// Panne : le programme s'arrête net après k opérations sur le disque. nginx peut alors recréer les journaux qui manquent
+// (rotation, redémarrage), et RPM redémarrer (reprise en root avant le service, puis modifications dans le panel).
+const crash = (d, k) => {
+  const real = { renameSync: fs.renameSync, rmSync: fs.rmSync, writeFileSync: fs.writeFileSync };
+  let i = 0;
+  let dead = false;
+  for (const f of Object.keys(real)) fs[f] = (...a) => {
+    if (dead || i++ === k) {
+      dead = true;
+      throw new Error('panne');
+    }
+    return real[f](...a);
+  };
+  try {
+    R.execute(d, hooks());
+  } catch { /* panne simulée */ } finally {
+    Object.assign(fs, real);
+  }
+  return dead;
+};
+const total = (d) => Object.entries(snap(d)).filter(([f]) => !/^(default|modsec)/.test(f)).map(([, x]) => x).join('|');
+for (const nginx of [false, true]) {
+  check(`coupure à n'importe quel moment${nginx ? ', nginx a recréé des journaux' : ''} : reprise complète, aucune donnée ni ligne perdue`, () => {
+    let k = 0;
+    for (; ; k++) {
+      const d = setup(`p${nginx}${k}`);
+      if (!crash(d, k)) break;
+      const numbered = !!db(d).numbering;
+      if (nginx) for (const f of LOGS.slice(0, 7)) if (!fs.existsSync(path.join(d.logDir, f))) fs.writeFileSync(path.join(d.logDir, f), '+nginx');
+      R.recover(d);
+      assert.equal(R.isPending(d), false, `coupure ${k} : opération close`);
+      assert.ok(!fs.readdirSync(d.logDir).some((f) => f.startsWith('.')), `coupure ${k} : nom provisoire restant`);
+      for (const f of LOGS) assert.ok(Object.values(snap(d)).some((x) => x.includes(f)), `coupure ${k} : ${f} perdu`);
+      // Un hôte créé entre la coupure et la reprise suivante doit toujours être là
+      const now = db(d);
+      assert.equal(!!now.numbering, numbered);
+      now.proxyHosts.push({ id: 5000, domains: ['depuis.lan'], ownerId: 1 });
+      fs.writeFileSync(path.join(d.dataDir, 'db.json'), JSON.stringify(now));
+      R.execute(d, hooks());
+      assert.deepEqual(db(d).proxyHosts.map((h) => [h.domains[0], h.id]), [['neuf.lan', 3], ['a.lan', 1], ['b.lan', 2], ['depuis.lan', 4]], `coupure ${k}`);
+      if (!nginx) assert.ok(snap(d)['proxy-host-3_access.log'].includes('proxy-host-929_access.log'), `coupure ${k} : journal du bon hôte`);
+      assert.ok(total(d).includes('proxy-host-929_error.log.2.gz'));
+    }
+    assert.ok(k > 25, String(k));
+  });
+}
+check('coupure pendant le retour arrière (nginx avait refusé) : terminé à la reprise', () => {
   for (let k = 0; ; k++) {
-    const d = setup(`p${k}`);
+    const d = setup(`u${k}`);
+    const real = fs.renameSync;
     let i = 0;
+    let armed = false;
     let dead = false;
     fs.renameSync = (...a) => {
-      if (dead || i++ === k) {
+      if (dead || (armed && i++ === k)) {
         dead = true;
         throw new Error('panne');
       }
       return real(...a);
     };
     try {
-      R.execute(d, hooks());
-    } catch { /* panne simulée */ } finally {
+      R.execute(d, hooks({ apply: () => { armed = true; throw new Error('nginx -t'); } }));
+    } catch { /* attendu */ } finally {
       fs.renameSync = real;
     }
-    if (!dead) {
-      total = k;
-      break;
-    }
-    let seen = null;
-    R.execute(d, hooks({ backup: () => { seen = { db: db(d), logs: snap(d) }; } }));
-    assert.deepEqual(seen.db, DB, `coupure ${k} : données`);
-    assert.deepEqual(seen.logs, before, `coupure ${k} : journaux`);
-    assert.deepEqual(db(d).proxyHosts, n.proxyHosts, `coupure ${k} : résultat`);
+    if (!dead) break;
+    R.recover(d);
+    // Coupure avant le premier enregistrement du retour arrière : la renumérotation est alors complète et cohérente
+    const back = !db(d).numbering;
+    assert.ok(back || k === 0, `coupure ${k}`);
+    if (back) assert.deepEqual([db(d), snap(d)], [DB, before], `coupure ${k}`);
+    else assert.equal(snap(d)['proxy-host-3_access.log'], 'proxy-host-929_access.log');
   }
-  assert.ok(total > 20, String(total));
+});
+check('db.json remplacé par un lien : refusé, rien n\'est touché', () => {
+  if (process.platform === 'win32') return;
+  const d = setup('lien');
+  const target = path.join(base, 'cible.json');
+  fs.writeFileSync(target, JSON.stringify(DB));
+  fs.rmSync(path.join(d.dataDir, 'db.json'));
+  fs.symlinkSync(target, path.join(d.dataDir, 'db.json'));
+  assert.throws(() => R.execute(d, hooks()), /fichier ordinaire/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(target, 'utf8')), DB);
+  assert.deepEqual(snap(d), before);
+});
+check('arrêt du service interrompu : il est toujours redémarré', () => {
+  let started = false;
+  assert.throws(() => R.execute(setup('stop'), hooks({ stop: () => { throw new Error('ctrl+c'); }, start: () => { started = true; } })), /ctrl/);
+  assert.ok(started);
 });
 check('numéro en double ou invalide : refusé', () => {
   for (const id of [2, '../x', -1, 1.5]) assert.throws(() => R.plan({ ...DB, proxyHosts: [...DB.proxyHosts, { id, domains: ['x'] }] }), /invalide ou en double/);
 });
 
 const { store } = await import('../src/store.js');
-const { freeCertName } = await import('../src/certs.js');
+const { freeCertName, freeCertDir } = await import('../src/certs.js');
 store.load();
 check('nouvelle installation : un compteur par type, jamais le numéro d\'un élément supprimé', () => {
   assert.equal(store.nextIdFor('proxyHosts'), 1);
@@ -200,9 +260,11 @@ check('base non renumérotée : compteur commun conservé', () => {
   store.data = { ...store.data, numbering: undefined, nextId: 930 };
   assert.deepEqual([store.nextIdFor('proxyHosts'), store.nextIdFor('streams')], [930, 931]);
 });
-check('nouveau certificat : jamais le nom certbot d\'un autre', () => {
+check('nouveau certificat : jamais le nom certbot ni le dossier d\'un autre', () => {
   store.data.certificates = [{ id: 1, provider: 'letsencrypt', certName: 'rpm-4' }];
   fs.mkdirSync(path.join(base, 'le', 'live', 'rpm-5'), { recursive: true });
+  store.data.certificates.push({ id: 2, provider: 'custom', certDir: 'custom-7' });
+  assert.deepEqual([freeCertDir(7), freeCertDir(8)], ['custom-1000007', 'custom-8']);
   assert.deepEqual([freeCertName(4), freeCertName(5), freeCertName(6)], ['rpm-1000004', 'rpm-1000005', 'rpm-6']);
 });
 

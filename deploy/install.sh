@@ -343,6 +343,8 @@ User=rpm-proxy
 Group=rpm-proxy
 SupplementaryGroups=adm
 EnvironmentFile=/etc/rpm-proxy/rpm-proxy.env
+# Seulement si « rpm-proxy renumber » a été coupé net : terminé en root avant le service (n'empêche jamais le démarrage)
+ExecStartPre=-+/bin/sh -c '[ ! -e /var/lib/rpm-proxy-updates/renumber/pending.json ] || exec /usr/bin/node /opt/rpm-proxy/deploy/renumber.mjs --reprise'
 ExecStart=/usr/bin/node /opt/rpm-proxy/src/index.js serve
 Restart=on-failure
 RestartSec=3
