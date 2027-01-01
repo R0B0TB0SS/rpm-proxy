@@ -274,6 +274,13 @@ echo "== Journaux"
 curl -s -o /dev/null $R http://open.test.lan/trace-journal
 sleep 0.3
 check "journaux : journal par hôte listé et lisible" '{ [[ $(api GET /api/logs/sources) == *"proxy-host-${OID}_access"* ]]; } && { [[ $(api GET "/api/logs?source=proxy-host-${OID}_access&q=trace-journal") == *trace-journal* ]]; }'
+# Jour précédent : archive compressée, comme après logrotate
+HIER=$(date -d yesterday +%F); HN=$(LC_ALL=C date -d yesterday "+%d/%b/%Y")
+echo "[$HN:10:00:00 +0000] 200 200 - GET http open.test.lan \"/trace-hier\" [Client 203.0.113.7] [Length 1] [Gzip -] [Sent-to 127.0.0.1] \"x\" \"-\"" | gzip > "$RPM_LOG_DIR/proxy-host-${OID}_access.log.2.gz"
+touch -d yesterday "$RPM_LOG_DIR/proxy-host-${OID}_access.log.2.gz"
+chmod 644 "$RPM_LOG_DIR/proxy-host-${OID}_access.log.2.gz"
+check "journaux : jour précédent lu dans l archive, jour invalide refusé" '{ [[ $(api GET "/api/logs?source=proxy-host-${OID}_access&day=$HIER") == *trace-hier*"\"days\""* || $(api GET "/api/logs?source=proxy-host-${OID}_access&day=$HIER") == *"$HIER"*trace-hier* ]]; } && { [[ $(api GET "/api/logs?source=proxy-host-${OID}_access&day=$HIER") != *trace-journal* ]]; } && { [[ $(api GET "/api/logs?source=rpm&day=..%2Fx") == *"Jour invalide"* ]]; }'
+rm -f "$RPM_LOG_DIR/proxy-host-${OID}_access.log.2.gz"
 check "journal du service RPM (sans mot de passe initial)" '{ [[ $(api GET "/api/logs?source=rpm") == *"configuration nginx"* ]]; } && { [[ $(api GET "/api/logs?source=rpm&lines=5000") != *"$PW"* ]]; }'
 check "journaux : traversée refusée, réservés aux administrateurs" '{ [[ $(api GET "/api/logs?source=../../../etc/passwd") == *introuvable* && $(api GET "/api/logs?source=%2Fetc%2Fshadow") == *introuvable* ]]; } && { [[ $(curl -s -o /dev/null -w "%{http_code}" "$ADMIN/api/logs?source=rpm") == 401 ]]; }'
 

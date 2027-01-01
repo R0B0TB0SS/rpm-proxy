@@ -1,5 +1,10 @@
 # Nouveautés de RPM
 
+## 1.0.2
+
+- **Journaux des jours précédents.** La page Journaux et la fenêtre « Journaux » d'un hôte ont un choix du jour : aujourd'hui, hier, ou un jour plus ancien (jusqu'à 31 jours pour les hôtes). Le filtre fonctionne aussi sur ces jours.
+- Le journal du service RPM est maintenant gardé 31 jours et survit aux redémarrages. Ses jours précédents se rempliront à partir de cette version.
+
 ## 1.0.1a
 
 - **Sécurité : un jeton d'API ne peut plus toucher à la double authentification de son compte.** Avant, un jeton volé (hors lecture seule, d'un gestionnaire ou d'un administrateur) permettait de la remplacer sans mot de passe.

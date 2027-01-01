@@ -1,5 +1,5 @@
 // Interface RPM — mise en page calquée sur Nginx Proxy Manager 2.17 (Tabler), pilotée par Alpine.js
-const VERSION = '1.0.1a';
+const VERSION = '1.0.2';
 
 const blank = {
   proxy: () => ({ domains: [], forwardScheme: 'http', forwardHost: '', forwardPort: 80, certificateId: '', accessListId: '', sslForced: false, http2: false, hsts: false, hstsSubdomains: false, websockets: false, blockExploits: false, cachingEnabled: false, advancedConfig: '', locations: [], enabled: true, geo: { mode: 'off', countries: [] }, forwardAuth: { enabled: false, provider: 'authentik', url: '', excludePaths: [] } }),
@@ -129,7 +129,7 @@ window.rpmApp = () => ({
   csDurations: [[60, '1 heure'], [240, '4 heures'], [720, '12 heures'], [1440, '24 heures'], [4320, '3 jours'], [10080, '7 jours'], [43200, '30 jours']],
   proxyHosts: [], redirectionHosts: [], deadHosts: [], streams: [], certificates: [], users: [], audit: [], accessLists: [],
   logSources: [],
-  logs: { source: 'rpm', q: '', lines: 300, auto: false, data: null, timer: null },
+  logs: { source: 'rpm', q: '', lines: 300, day: '', days: [], today: '', auto: false, data: null, timer: null, seq: 0, busy: false },
   hostLogs: null,
   diag: null,
   sorts: readSorts(),
@@ -2274,22 +2274,50 @@ window.rpmApp = () => ({
     for (const s of this.logSources) (groups[s.group] ||= []).push(s);
     return Object.entries(groups).map(([name, items]) => ({ name, items }));
   },
+  // Jours proposés (le jour choisi reste dans la liste même si ce journal n'a rien ce jour-là)
+  logDays(l) {
+    return [...new Set([...(l.day ? [l.day] : []), ...(l.days || [])])].sort().reverse();
+  },
+  logDayLabel(day, today) {
+    const d = new Date(`${day}T12:00:00`);
+    if (day === today) return "Aujourd'hui";
+    if (Math.round((new Date(`${today}T12:00:00`) - d) / 86400e3) === 1) return 'Hier';
+    return d.toLocaleDateString(LOCALE(), { weekday: 'short', day: 'numeric', month: 'long' });
+  },
+  // Un jour passé ne change plus : pas de mode « Direct »
+  logDayChanged() {
+    if (this.logs.day && this.logs.day !== this.logs.today) {
+      this.logs.auto = false;
+      this.logAutoRefresh();
+    }
+    this.logs.data = null;
+    this.loadLog();
+  },
   async loadLog() {
+    const seq = ++this.logs.seq; // une réponse lente n'écrase pas un choix plus récent
+    this.logs.busy = true;
     try {
-      const p = new URLSearchParams({ source: this.logs.source, lines: this.logs.lines, q: this.logs.q });
-      this.logs.data = await this.api('GET', `/api/logs?${p}`);
+      const p = new URLSearchParams({ source: this.logs.source, lines: this.logs.lines, q: this.logs.q, day: this.logs.day });
+      const r = await this.api('GET', `/api/logs?${p}`);
+      if (seq !== this.logs.seq) return;
+      this.logs.data = r;
+      this.logs.days = r.days;
+      this.logs.today = r.today;
       this.$nextTick(() => {
         const el = this.$refs.logView;
         if (el) el.scrollTop = el.scrollHeight;
       });
     } catch (e) {
+      if (seq !== this.logs.seq) return;
       this.logs.data = null;
       this.toast(e.message, true);
+    } finally {
+      if (seq === this.logs.seq) this.logs.busy = false;
     }
   },
   logAutoRefresh() {
     clearInterval(this.logs.timer);
-    this.logs.timer = this.logs.auto ? setInterval(() => this.route === 'logs' && this.loadLog(), 3000) : null;
+    this.logs.timer = this.logs.auto ? setInterval(() => this.route === 'logs' && !this.logs.busy && this.loadLog(), 3000) : null;
   },
   logClass(l) {
     const m = /^\[[^\]]+\] \S+ (\d)\d\d /.exec(l);
@@ -2314,16 +2342,22 @@ window.rpmApp = () => ({
   },
   openHostLogs(kind, item) {
     const prefix = { proxy: 'proxy-host', redirect: 'redirection-host', dead: 'dead-host' }[kind];
-    this.hostLogs = { prefix: `${prefix}-${item.id}`, title: item.domains.join(', '), type: 'access', q: '', data: null, error: '' };
+    this.hostLogs = { prefix: `${prefix}-${item.id}`, title: item.domains.join(', '), type: 'access', q: '', day: '', days: [], today: '', data: null, error: '', seq: 0 };
     this.loadHostLog();
   },
   async loadHostLog() {
     const h = this.hostLogs;
+    const seq = ++h.seq;
     try {
-      const p = new URLSearchParams({ source: `${h.prefix}_${h.type}`, lines: 500, q: h.q });
-      h.data = await this.api('GET', `/api/logs?${p}`);
+      const p = new URLSearchParams({ source: `${h.prefix}_${h.type}`, lines: 500, q: h.q, day: h.day });
+      const r = await this.api('GET', `/api/logs?${p}`);
+      if (seq !== h.seq) return;
+      h.data = r;
+      h.days = r.days;
+      h.today = r.today;
       h.error = '';
     } catch (e) {
+      if (seq !== h.seq) return;
       h.data = null;
       h.error = e.message === 'Journal introuvable' ? "Aucun journal pour l'instant : il sera créé à la première requête vers cet hôte." : e.message;
     }

@@ -1425,14 +1425,16 @@
                 </template>
               </select>
               <div class="input-group input-group-flat w-auto"><span class="input-group-text input-group-text-sm"><i class="ti ti-filter"></i></span><input type="text" class="form-control form-control-sm" placeholder="Filtrer…" x-model="logs.q" @input.debounce.400ms="loadLog()"></div>
+              <select class="form-select form-select-sm w-auto" aria-label="Jour" x-model="logs.day" @change="logDayChanged()"><option value="">Lignes récentes</option><template x-for="d in logDays(logs)" :key="d"><option :value="d" :selected="d === logs.day" x-text="logDayLabel(d, logs.today)"></option></template></select>
               <select class="form-select form-select-sm w-auto" x-model.number="logs.lines" @change="loadLog()"><option value="100">100 lignes</option><option value="300">300 lignes</option><option value="1000">1000 lignes</option><option value="5000">5000 lignes</option></select>
-              <label class="form-check form-switch m-0 ms-1"><input class="form-check-input" type="checkbox" x-model="logs.auto" @change="logAutoRefresh()"><span class="form-check-label small text-nowrap">Direct</span></label>
+              <label class="form-check form-switch m-0 ms-1"><input class="form-check-input" type="checkbox" x-model="logs.auto" :disabled="!!logs.day && logs.day !== logs.today" @change="logAutoRefresh()"><span class="form-check-label small text-nowrap">Direct</span></label>
               <button class="btn btn-sm" @click="loadLog()" title="Actualiser"><i class="ti ti-refresh"></i></button>
             </div></div>
           </div></div>
           <div class="px-4 py-2 small text-secondary d-flex justify-content-between">
             <span x-text="logs.data ? (logs.data.source.label + (logs.data.source.size !== null ? ' · ' + fmtSize(logs.data.source.size) : '')) : ''"></span>
             <span x-text="logs.data ? (logs.data.lines.length + ' / ' + logs.data.total + ' lignes' + (logs.q ? ' correspondantes' : '')) : ''"></span>
+            <span class="text-warning" x-show="logs.data?.incomplete" x-cloak>Journal en partie illisible</span>
           </div>
           <pre class="log-view" x-ref="logView"><template x-for="(l, i) in (logs.data?.lines || [])" :key="i"><div :class="logClass(l)" x-html="highlight(l)"></div></template><template x-if="logs.data && !logs.data.lines.length"><div class="text-secondary">Aucune ligne.</div></template><template x-if="!logs.data"><div class="text-secondary"><span class="spinner-border spinner-border-sm me-2"></span>Chargement…</div></template></pre>
         </div>
@@ -3105,10 +3107,11 @@
                   <li class="nav-item"><a href="#" class="nav-link" :class="hostLogs.type === 'error' && 'active'" @click.prevent="hostLogs.type = 'error'; loadHostLog()">Erreurs</a></li>
                 </ul>
                 <div class="input-group input-group-flat w-auto"><span class="input-group-text input-group-text-sm"><i class="ti ti-filter"></i></span><input type="text" class="form-control form-control-sm" placeholder="Filtrer…" x-model="hostLogs.q" @input.debounce.400ms="loadHostLog()"></div>
+                <select class="form-select form-select-sm w-auto" aria-label="Jour" x-model="hostLogs.day" @change="hostLogs.data = null; loadHostLog()"><option value="">Lignes récentes</option><template x-for="d in logDays(hostLogs)" :key="d"><option :value="d" :selected="d === hostLogs.day" x-text="logDayLabel(d, hostLogs.today)"></option></template></select>
                 <button class="btn btn-sm" @click="loadHostLog()" title="Actualiser"><i class="ti ti-refresh"></i></button>
               </div>
             </div>
-            <pre class="log-view"><template x-for="(l, i) in (hostLogs.data?.lines || [])" :key="i"><div :class="logClass(l)" x-html="highlight(l, hostLogs.q)"></div></template><template x-if="hostLogs.error"><div class="text-secondary" x-text="hostLogs.error"></div></template><template x-if="!hostLogs.data && !hostLogs.error"><div class="text-secondary"><span class="spinner-border spinner-border-sm me-2"></span>Chargement…</div></template><template x-if="hostLogs.data && !hostLogs.data.lines.length"><div class="text-secondary">Aucune ligne pour l'instant.</div></template></pre>
+            <pre class="log-view"><template x-for="(l, i) in (hostLogs.data?.lines || [])" :key="i"><div :class="logClass(l)" x-html="highlight(l, hostLogs.q)"></div></template><template x-if="hostLogs.error"><div class="text-secondary" x-text="hostLogs.error"></div></template><template x-if="!hostLogs.data && !hostLogs.error"><div class="text-secondary"><span class="spinner-border spinner-border-sm me-2"></span>Chargement…</div></template><template x-if="hostLogs.data && !hostLogs.data.lines.length"><div class="text-secondary"><span x-text="hostLogs.day ? 'Aucune ligne.' : 'Aucune ligne pour l\'instant.'"></span></div></template></pre>
           </div>
         </div>
       </div>

@@ -1801,7 +1801,7 @@ export function buildAdmin() {
 
   // -------------------------------- Journaux ---------------------------------
   app.get('/api/logs/sources', async () => listSources().map(({ file, ...s }) => s));
-  app.get('/api/logs', async (req) => readLog(String(req.query.source || ''), { lines: req.query.lines, query: req.query.q }));
+  app.get('/api/logs', async (req) => readLog(String(req.query.source || ''), { lines: req.query.lines, query: req.query.q, day: req.query.day }));
 
   // ------------------------------ Certificats --------------------------------
   app.get('/api/dns-providers', async () => DNS_PROVIDERS);

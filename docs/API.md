@@ -1,6 +1,6 @@
 # Guide de l'API de RPM
 
-Ce guide correspond à RPM 1.0.1a. L'API est celle qu'utilise le panel : tout ce qu'il affiche ou modifie passe par elle.
+Ce guide correspond à RPM 1.0.2. L'API est celle qu'utilise le panel : tout ce qu'il affiche ou modifie passe par elle.
 
 - [Démarrer en 3 étapes](#démarrer-en-3-étapes)
 - [Droits d'un jeton](#droits-dun-jeton)
@@ -385,7 +385,7 @@ Actions groupées : `enable`, `disable`, `delete`, `access-list` (`value` : id d
 | `GET /api/dashboard/stats` | L | statistiques : `range`, `filters`, `fresh` |
 | `GET /api/live` | L | trafic en direct (requêtes récentes, visiteurs) |
 | `GET /api/logs/sources` | L | journaux disponibles |
-| `GET /api/logs` | L | lire un journal : `source`, `lines` (10 à 5000), `q` |
+| `GET /api/logs` | L | lire un journal : `source`, `lines` (10 à 5000), `q`, `day` (`2026-12-30` ; absent = lignes récentes). `days` liste les jours disponibles |
 | `GET /api/audit` | L | 300 dernières actions |
 | `GET /api/export` | L | export de la configuration |
 | `GET /api/challenge/stats` | L | statistiques du défi anti-robots |
@@ -519,7 +519,7 @@ Au lieu d'interroger l'API en boucle, laissez RPM prévenir votre service : Para
   "message": "…",
   "severity": "critical",
   "time": "2026-12-30T10:00:00.000Z",
-  "rpm": { "version": "1.0.1a" },
+  "rpm": { "version": "1.0.2" },
   "data": null
 }
 ```
